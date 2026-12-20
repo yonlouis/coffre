@@ -1,0 +1,24 @@
+{
+  "name": "coffre",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Gestionnaire de mots de passe personnel, compatible KeePass (.kdbx)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "hash-wasm": "4.13.0",
+    "kdbxweb": "2.1.1"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "~8.4.4",
+    "vite-plugin-pwa": "~2.0.0",
+    "vitest": "~5.1.2"
+  }
+}

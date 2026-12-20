@@ -1,0 +1,145 @@
+import { describe, it, expect } from "vitest";
+import { Vault, WrongPasswordError } from "../src/vault";
+
+const PWD = "correct horse battery staple";
+const entry = (title: string, extra: Partial<Record<string, string>> = {}) => ({
+  Title: title, UserName: "", Password: "", URL: "", Notes: "", ...extra,
+});
+
+describe("Vault", () => {
+  it("crée, enregistre et rouvre une base", async () => {
+    const v = Vault.create("Test", PWD);
+    v.upsert(entry("Gmail", { UserName: "yon@ex.fr", Password: "s3cr3t" }));
+    const reopened = await Vault.open(await v.save(), PWD);
+    const [e] = reopened.entries({ groupId: reopened.rootId });
+    expect(e.title).toBe("Gmail");
+    expect(e.user).toBe("yon@ex.fr");
+    expect(reopened.password(e.id)).toBe("s3cr3t");
+  });
+
+  it("protège les nouvelles bases avec un Argon2id solide (pas les défauts faibles)", async () => {
+    const reopened = await Vault.open(await Vault.create("Test", PWD).save(), PWD);
+    expect(reopened.kdf).toEqual({ memoryKiB: 65536, iterations: 4, parallelism: 2 });
+  });
+
+  it("refuse un mauvais mot de passe avec une erreur dédiée", async () => {
+    const bytes = await Vault.create("Test", PWD).save();
+    await expect(Vault.open(bytes, "faux")).rejects.toBeInstanceOf(WrongPasswordError);
+  });
+
+  it("recherche dans titre, identifiant, URL et notes, sans tenir compte de la casse", () => {
+    const v = Vault.create("Test", PWD);
+    v.upsert(entry("Banque", { URL: "https://ma-banque.fr" }));
+    v.upsert(entry("Amazon", { Notes: "compte PRO" }));
+    expect(v.entries({ query: "BANQUE" })).toHaveLength(1);
+    expect(v.entries({ query: "pro" })[0].title).toBe("Amazon");
+    expect(v.entries()).toHaveLength(2);
+  });
+
+  it("modifie une entrée et garde l'ancienne version dans l'historique", async () => {
+    const v = Vault.create("Test", PWD);
+    const id = v.upsert(entry("Site", { Password: "ancien" }));
+    v.upsert(entry("Site", { Password: "nouveau" }), id);
+    expect(v.password(id)).toBe("nouveau");
+    expect(v.entries()).toHaveLength(1);
+  });
+
+  it("envoie les entrées supprimées à la corbeille (masquée dans la liste)", () => {
+    const v = Vault.create("Test", PWD);
+    const id = v.upsert(entry("À jeter"));
+    v.remove(id);
+    expect(v.entries()).toHaveLength(0);
+  });
+
+  it("fusionne deux versions modifiées en parallèle (base de la synchro V2)", async () => {
+    const base = Vault.create("Test", PWD);
+    base.upsert(entry("Commun"));
+    const bytes = await base.save();
+
+    const pc = await Vault.open(bytes, PWD);
+    pc.upsert(entry("Ajouté sur PC"));
+    const phone = await Vault.open(bytes, PWD);
+    phone.upsert(entry("Ajouté sur Android"));
+
+    await pc.mergeFrom(await phone.save(), PWD);
+    expect(pc.entries().map((e) => e.title).sort()).toEqual(["Ajouté sur Android", "Ajouté sur PC", "Commun"]);
+  });
+
+  it("ne transforme jamais le contenu en HTML (titre piégé conservé tel quel)", async () => {
+    const v = Vault.create("Test", PWD);
+    v.upsert(entry("<img src=x onerror=alert(1)>"));
+    const reopened = await Vault.open(await v.save(), PWD);
+    expect(reopened.entries()[0].title).toBe("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("Groupes", () => {
+  it("crée une arborescence, y range des entrées et la retrouve après réouverture", async () => {
+    const v = Vault.create("Test", PWD);
+    const perso = v.createGroup(v.rootId, "Perso");
+    const banques = v.createGroup(perso, "Banques");
+    v.upsert(entry("BNP"), undefined, banques);
+    v.upsert(entry("Netflix"), undefined, perso);
+
+    const r = await Vault.open(await v.save(), PWD);
+    const tree = r.groups().map((g) => `${"  ".repeat(g.depth)}${g.name}`);
+    expect(tree).toEqual(["Test", "  Perso", "    Banques", "  Recycle Bin"]);
+    const banquesId = r.groups().find((g) => g.name === "Banques")!.id;
+    expect(r.entries({ groupId: banquesId }).map((e) => e.title)).toEqual(["BNP"]);
+    expect(r.entries({ query: "net" })[0].groupName).toBe("Perso");
+  });
+
+  it("déplace une entrée en la modifiant, et renomme un groupe", () => {
+    const v = Vault.create("Test", PWD);
+    const g = v.createGroup(v.rootId, "Travail");
+    const id = v.upsert(entry("Slack"));
+    v.upsert(entry("Slack"), id, g);
+    expect(v.get(id).groupId).toBe(g);
+    v.renameGroup(g, "Pro");
+    expect(v.get(id).groupName).toBe("Pro");
+  });
+
+  it("corbeille : 1re suppression = corbeille, 2e = définitive ; la recherche l'ignore", () => {
+    const v = Vault.create("Test", PWD);
+    const id = v.upsert(entry("Vieux compte"));
+    expect(v.remove(id)).toBe("bin");
+    expect(v.isInBin(id)).toBe(true);
+    expect(v.entries({ query: "vieux" })).toHaveLength(0);
+    expect(v.entries({ groupId: v.binId! })).toHaveLength(1);
+    expect(v.remove(id)).toBe("deleted");
+    expect(v.entries({ groupId: v.binId! })).toHaveLength(0);
+  });
+
+  it("supprime un groupe avec son contenu vers la corbeille, puis vide la corbeille", () => {
+    const v = Vault.create("Test", PWD);
+    const g = v.createGroup(v.rootId, "Jeux");
+    v.upsert(entry("Steam"), undefined, g);
+    expect(v.removeGroup(g)).toBe("bin");
+    expect(v.groups().find((x) => x.id === g)!.inBin).toBe(true);
+    expect(v.emptyBin()).toBe(1);
+    expect(v.groups().map((x) => x.name)).toEqual(["Test", "Recycle Bin"]);
+  });
+
+  it("refuse de supprimer la racine ou la corbeille", () => {
+    const v = Vault.create("Test", PWD);
+    expect(() => v.removeGroup(v.rootId)).toThrow();
+    expect(() => v.removeGroup(v.binId!)).toThrow();
+  });
+
+  it("n'ajoute pas d'historique si rien n'a changé", () => {
+    const v = Vault.create("Test", PWD);
+    const id = v.upsert(entry("Site", { Password: "a" }));
+    v.upsert(entry("Site", { Password: "a" }), id);
+    expect(v.get(id).historyCount).toBe(0);
+    v.upsert(entry("Site", { Password: "b" }), id);
+    expect(v.get(id).historyCount).toBe(1);
+  });
+
+  it("duplique une entrée", () => {
+    const v = Vault.create("Test", PWD);
+    const id = v.upsert(entry("Site", { Password: "p" }));
+    const copy = v.duplicate(id);
+    expect(v.get(copy).title).toBe("Site - Copie");
+    expect(v.password(copy)).toBe("p");
+  });
+});

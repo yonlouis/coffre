@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b1e24">
+  <meta name="referrer" content="no-referrer">
+  <title>Coffre</title>
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+</head>
+<body>
+
+<!-- Icônes (dessin maison, trait 2 px) -->
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a2 2 0 0 0 2 2h12.5a2 2 0 0 0 1.9-1.4L22 12H7.5a2 2 0 0 0-1.9 1.4L3 20"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3"/><rect x="7" y="13" width="10" height="8" rx="1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="16" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="16" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="16" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M5 7h14l-1.2 12.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M3 7h18M9 7V4h6v3"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></symbol>
+</svg>
+
+<div class="banner hidden" id="update-banner">
+  <span>Nouvelle version de Coffre disponible.</span>
+  <button class="btn small primary" id="btn-update">Mettre à jour</button>
+</div>
+
+<!-- ======================= ACCUEIL ======================= -->
+<section id="scr-welcome" class="center-screen">
+  <div class="welcome">
+    <img src="./icons/icon.svg" alt="" class="welcome-logo">
+    <h1>Bienvenue dans Coffre</h1>
+    <p class="muted">Gestionnaire de mots de passe compatible KeePass (.kdbx).<br>Le déchiffrement se fait sur ton appareil, rien n'est envoyé ailleurs.</p>
+    <div class="welcome-actions">
+      <button class="btn big" id="w-create"><svg class="ic"><use href="#i-plus"/></svg>Créer une base</button>
+      <button class="btn big primary" id="w-open"><svg class="ic"><use href="#i-open"/></svg>Ouvrir une base</button>
+    </div>
+    <p class="muted small version">Coffre v<span id="app-version"></span></p>
+  </div>
+  <input type="file" id="file-in" accept=".kdbx" class="hidden">
+</section>
+
+<!-- ======================= DÉVERROUILLAGE ======================= -->
+<section id="scr-unlock" class="center-screen hidden">
+  <form class="unlock" id="form-unlock">
+    <h2>Déverrouiller la base</h2>
+    <div class="unlock-file"><svg class="ic"><use href="#i-db"/></svg><span id="unlock-file"></span></div>
+    <p class="muted small hidden" id="unlock-note"></p>
+    <label for="unlock-pwd">Mot de passe maître</label>
+    <div class="input-group">
+      <input type="password" id="unlock-pwd" autocomplete="current-password">
+      <button type="button" class="btn icon" data-toggle="unlock-pwd" title="Afficher"><svg class="ic"><use href="#i-eye"/></svg></button>
+    </div>
+    <div class="err" id="unlock-err" role="alert"></div>
+    <div class="row end">
+      <button type="button" class="btn" id="unlock-cancel">Fermer</button>
+      <button type="submit" class="btn primary">Déverrouiller</button>
+    </div>
+  </form>
+</section>
+
+<!-- ======================= COFFRE OUVERT ======================= -->
+<section id="scr-vault" class="app hidden">
+  <header class="toolbar">
+    <button class="tb mobile-only" id="tb-groups" title="Groupes"><svg class="ic"><use href="#i-menu"/></svg></button>
+    <div class="tb-group">
+      <button class="tb" id="tb-open" title="Ouvrir une autre base"><svg class="ic"><use href="#i-open"/></svg></button>
+      <button class="tb" id="tb-save" title="Enregistrer (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><i class="dot hidden" id="dirty-dot"></i></button>
+      <button class="tb" id="tb-lock" title="Verrouiller (Ctrl+L)"><svg class="ic"><use href="#i-lock"/></svg></button>
+    </div>
+    <div class="tb-group">
+      <button class="tb" id="tb-new" title="Nouvelle entrée (Ctrl+N)"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <button class="tb needs-entry" id="tb-edit" title="Modifier l'entrée (Ctrl+E)"><svg class="ic"><use href="#i-edit"/></svg></button>
+      <button class="tb needs-entry" id="tb-del" title="Supprimer l'entrée (Suppr)"><svg class="ic"><use href="#i-trash"/></svg></button>
+    </div>
+    <div class="tb-group">
+      <button class="tb needs-entry" id="tb-cuser" title="Copier l'identifiant (Ctrl+B)"><svg class="ic"><use href="#i-user"/></svg></button>
+      <button class="tb needs-entry" id="tb-cpwd" title="Copier le mot de passe (Ctrl+C)"><svg class="ic"><use href="#i-key"/></svg></button>
+      <button class="tb needs-entry" id="tb-url" title="Ouvrir l'URL (Ctrl+U)"><svg class="ic"><use href="#i-link"/></svg></button>
+    </div>
+    <div class="tb-group">
+      <button class="tb" id="tb-gen" title="Générateur de mots de passe (Ctrl+G)"><svg class="ic"><use href="#i-dice"/></svg></button>
+    </div>
+    <span class="spacer"></span>
+    <label class="search">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <input type="search" id="search" placeholder="Rechercher (Ctrl+F)…" aria-label="Rechercher">
+    </label>
+  </header>
+
+  <div class="panes">
+    <aside class="tree" id="tree-pane">
+      <div class="pane-head">
+        <span>Groupes</span>
+        <button class="btn icon ghost" id="tree-add" title="Nouveau groupe"><svg class="ic"><use href="#i-folder-plus"/></svg></button>
+      </div>
+      <ul class="tree-list" id="tree" role="tree"></ul>
+    </aside>
+    <div class="scrim hidden" id="scrim"></div>
+
+    <main class="main">
+      <div class="crumb" id="crumb"></div>
+      <div class="table-wrap" id="table-wrap">
+        <table class="entries" id="entries">
+          <thead><tr>
+            <th data-sort="title">Titre</th>
+            <th data-sort="user">Nom d'utilisateur</th>
+            <th class="c-pwd">Mot de passe</th>
+            <th data-sort="url" class="c-url">URL</th>
+            <th data-sort="notes" class="c-notes">Notes</th>
+            <th data-sort="modified" class="c-mod">Modifié</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty hidden" id="empty"></div>
+      </div>
+
+      <section class="preview" id="preview">
+        <div class="preview-empty muted" id="preview-empty">Sélectionne une entrée pour voir ses détails.</div>
+        <div class="preview-body hidden" id="preview-body">
+          <div class="preview-head">
+            <button class="btn icon ghost mobile-only" id="pv-back" title="Retour"><svg class="ic"><use href="#i-back"/></svg></button>
+            <div class="avatar" id="pv-avatar"></div>
+            <div class="grow">
+              <div class="pv-title" id="pv-title"></div>
+              <div class="muted small" id="pv-group"></div>
+            </div>
+            <button class="btn small" id="pv-edit"><svg class="ic"><use href="#i-edit"/></svg>Modifier</button>
+          </div>
+          <dl class="pv-grid">
+            <dt>Nom d'utilisateur</dt>
+            <dd><span id="pv-user" class="sel"></span><button class="btn icon ghost" data-pv-copy="user" title="Copier"><svg class="ic"><use href="#i-copy"/></svg></button></dd>
+            <dt>Mot de passe</dt>
+            <dd><span id="pv-pwd" class="mono sel"></span><button class="btn icon ghost" id="pv-eye" title="Afficher"><svg class="ic"><use href="#i-eye"/></svg></button><button class="btn icon ghost" data-pv-copy="pwd" title="Copier"><svg class="ic"><use href="#i-copy"/></svg></button></dd>
+            <dt>URL</dt>
+            <dd><a id="pv-url" target="_blank" rel="noopener noreferrer"></a></dd>
+            <dt>Notes</dt>
+            <dd><span id="pv-notes" class="notes sel"></span></dd>
+            <dt>Modifié</dt>
+            <dd class="muted" id="pv-dates"></dd>
+          </dl>
+        </div>
+      </section>
+    </main>
+  </div>
+</section>
+
+<!-- ======================= ÉDITEUR D'ENTRÉE ======================= -->
+<div class="modal hidden" id="dlg-entry" role="dialog" aria-modal="true" aria-labelledby="entry-h">
+  <form class="dialog wide" id="form-entry">
+    <header class="dlg-head"><h2 id="entry-h">Nouvelle entrée</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body form-grid">
+      <label for="e-title">Titre</label>
+      <input type="text" id="e-title" required>
+      <label for="e-user">Nom d'utilisateur</label>
+      <input type="text" id="e-user" autocomplete="off">
+      <label for="e-pwd">Mot de passe</label>
+      <div>
+        <div class="input-group">
+          <input type="password" id="e-pwd" autocomplete="new-password" class="mono">
+          <button type="button" class="btn icon" data-toggle="e-pwd" title="Afficher"><svg class="ic"><use href="#i-eye"/></svg></button>
+          <button type="button" class="btn icon" id="e-gen" title="Générer"><svg class="ic"><use href="#i-dice"/></svg></button>
+        </div>
+        <div class="meter"><i id="e-meter"></i></div>
+        <div class="muted small" id="e-meter-txt"></div>
+      </div>
+      <label for="e-url">URL</label>
+      <input type="url" id="e-url" placeholder="https://…">
+      <label for="e-group">Groupe</label>
+      <select id="e-group"></select>
+      <label for="e-notes">Notes</label>
+      <textarea id="e-notes" rows="5"></textarea>
+      <span></span>
+      <div class="muted small" id="e-dates"></div>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn" data-close>Annuler</button>
+      <button type="submit" class="btn primary">OK</button>
+    </footer>
+  </form>
+</div>
+
+<!-- ======================= GÉNÉRATEUR ======================= -->
+<div class="modal hidden" id="dlg-gen" role="dialog" aria-modal="true" aria-labelledby="gen-h">
+  <div class="dialog">
+    <header class="dlg-head"><h2 id="gen-h">Générateur de mots de passe</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body">
+      <div class="input-group">
+        <input type="text" id="gen-out" class="mono" readonly aria-label="Mot de passe généré">
+        <button type="button" class="btn icon" id="gen-again" title="Regénérer"><svg class="ic"><use href="#i-dice"/></svg></button>
+        <button type="button" class="btn icon" id="gen-copy" title="Copier"><svg class="ic"><use href="#i-copy"/></svg></button>
+      </div>
+      <div class="meter"><i id="gen-meter"></i></div>
+      <div class="muted small" id="gen-meter-txt"></div>
+      <label for="gen-len" class="mt">Longueur : <b id="gen-len-v">20</b></label>
+      <input type="range" id="gen-len" min="8" max="64" value="20">
+      <fieldset class="checks">
+        <legend>Types de caractères</legend>
+        <label><input type="checkbox" id="gen-upper" checked> A-Z</label>
+        <label><input type="checkbox" id="gen-lower" checked> a-z</label>
+        <label><input type="checkbox" id="gen-digits" checked> 0-9</label>
+        <label><input type="checkbox" id="gen-symbols" checked> !@#…</label>
+        <label><input type="checkbox" id="gen-noAmbiguous"> Exclure les ambigus (O0Il1)</label>
+      </fieldset>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn" data-close>Fermer</button>
+      <button type="button" class="btn primary hidden" id="gen-apply">Utiliser ce mot de passe</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ======================= NOUVELLE BASE ======================= -->
+<div class="modal hidden" id="dlg-new" role="dialog" aria-modal="true" aria-labelledby="new-h">
+  <form class="dialog" id="form-new">
+    <header class="dlg-head"><h2 id="new-h">Créer une base</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body">
+      <label for="new-name">Nom de la base</label>
+      <input type="text" id="new-name" value="Mes mots de passe">
+      <label for="new-pwd">Mot de passe maître</label>
+      <div class="input-group">
+        <input type="password" id="new-pwd" autocomplete="new-password">
+        <button type="button" class="btn icon" data-toggle="new-pwd" title="Afficher"><svg class="ic"><use href="#i-eye"/></svg></button>
+      </div>
+      <div class="meter"><i id="new-meter"></i></div>
+      <div class="muted small" id="new-meter-txt">Astuce : une phrase de 4-5 mots vaut mieux qu'un mot compliqué.</div>
+      <label for="new-pwd2">Confirmation</label>
+      <input type="password" id="new-pwd2" autocomplete="new-password">
+      <div class="err" id="new-err" role="alert"></div>
+      <p class="muted small">Sans ce mot de passe, personne (pas même toi) ne pourra rouvrir la base.</p>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn" data-close>Annuler</button>
+      <button type="submit" class="btn primary">Créer</button>
+    </footer>
+  </form>
+</div>
+
+<!-- ======================= SAISIE / CONFIRMATION ======================= -->
+<div class="modal hidden" id="dlg-ask" role="alertdialog" aria-modal="true">
+  <form class="dialog narrow" id="form-ask">
+    <div class="dlg-body">
+      <p id="ask-msg"></p>
+      <input type="text" id="ask-input" class="hidden" aria-label="Valeur">
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn" id="ask-no">Annuler</button>
+      <button type="submit" class="btn primary" id="ask-yes">OK</button>
+    </footer>
+  </form>
+</div>
+
+<!-- Menu contextuel (clic droit / appui long) -->
+<ul class="ctx hidden" id="ctx" role="menu"></ul>
+
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

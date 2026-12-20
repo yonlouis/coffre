@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v1.2)
+## Fonctions (v2.0)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -18,7 +18,16 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Ctrl/Cmd + S pour enregistrer
 - Sur Chrome et Edge (PC) : le fichier est réécrit directement ; ailleurs, il est téléchargé
 
-**Prévu** : synchro directe avec Google Drive et fusion automatique (V2).
+### Synchro Google Drive (v2)
+
+- Base créée dans un dossier `Coffre` de ton Drive, ou fichier existant importé
+- Envoi automatique 1,5 s après chaque modification, vérification des changements faits ailleurs toutes les minutes et au retour sur l'appli
+- **Fusion automatique** si la base a changé sur un autre appareil (Coffre ou Keepass2Android) : chaque entrée garde sa version la plus récente, l'autre reste dans l'historique
+- **Hors ligne** : copie chiffrée gardée sur l'appareil, modifications envoyées au retour du réseau
+- Accès Drive minimal (`drive.file`) : Coffre ne voit que ses propres fichiers
+- Connexion Google par simple redirection : aucun script Google chargé dans l'appli, jeton gardé en mémoire uniquement (1 h)
+
+**Prévu** : déverrouillage par empreinte (V3).
 
 ## Mise en ligne sur GitHub Pages (une seule fois)
 
@@ -43,6 +52,10 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **PC (Chrome/Edge)** : ouvre l'adresse, puis clique sur l'icône « Installer » dans la barre d'adresse.
 - **Android (Chrome)** : ouvre l'adresse, menu ⋮ → **Ajouter à l'écran d'accueil** → Installer.
 
+## Configuration Google (une fois)
+
+L'identifiant client OAuth est lu dans `.env.production` (variable `VITE_GOOGLE_CLIENT_ID`). Ce n'est pas un secret : Google n'accepte la connexion que depuis les adresses déclarées dans la console Google Cloud.
+
 ## Développer
 
 ```bash
@@ -59,7 +72,12 @@ npm run preview    # sert dist/ pour tester la PWA
 |---|---|
 | `src/vault.ts` | La base : ouvrir, créer, lire, modifier, fusionner. Seul fichier qui touche à kdbxweb. |
 | `src/generator.ts` | Générateur de mots de passe et estimation de force |
-| `src/storage.ts` | Où vit le fichier (interface `Store`). La V2 y ajoutera `DriveStore`. |
+| `src/storage.ts` | Fichiers locaux (sans synchro) |
+| `src/google-auth.ts` | Connexion Google par redirection (OAuth 2.0) |
+| `src/drive.ts` | Client minimal de l'API Google Drive v3 |
+| `src/sync.ts` | Moteur de synchro : comparaison, fusion, envoi, mode hors ligne |
+| `src/cache.ts` | Copie locale chiffrée (IndexedDB) et bases récentes |
+| `src/config.ts` | Identifiant client Google (public) et portée Drive |
 | `src/clipboard.ts` | Copie et effacement automatique |
 | `src/ui/dom.ts` | Utilitaires d'interface (jamais de `innerHTML` avec des données) |
 | `src/main.ts` | Écrans et interactions |
@@ -67,7 +85,7 @@ npm run preview    # sert dist/ pour tester la PWA
 
 ## Sécurité : ce qui est en place
 
-- **CSP stricte** : l'appli ne peut charger ni contacter aucun autre site (seul Google Drive sera autorisé en V2).
+- **CSP stricte** : l'appli ne peut charger aucun script externe et ne peut contacter que l'API Google Drive.
 - **Aucune bibliothèque chargée depuis un CDN** : tout est inclus au build, avec des versions figées dans `package-lock.json`.
 - **Le service worker ne met en cache que l'appli**, jamais tes bases.
 - **Données affichées uniquement en texte** (`textContent`) : un titre piégé ne peut pas exécuter de code.

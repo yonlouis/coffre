@@ -1,7 +1,8 @@
 /**
  * main.ts — l'interface, organisée comme KeePassXC :
  * barre d'outils / arbre des groupes / tableau des entrées / panneau de détail.
- * La logique métier est dans vault.ts (base), generator.ts et storage.ts.
+ * La logique métier est dans vault.ts (base), sync.ts (Google Drive),
+ * generator.ts et storage.ts (fichiers locaux).
  */
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
@@ -9,6 +10,10 @@ import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupV
 import { DEFAULT_GEN, generate, strength, type GenOptions } from "./generator";
 import { pickExisting, pickNew, fileNameFor, type Store } from "./storage";
 import { copySecret, clear as clearClipboard, clipboardPending } from "./clipboard";
+import { googleConfigured, accessToken, signIn, consumeRedirect, type AuthIntent } from "./google-auth";
+import { listBases, reachable, AuthRequired, Offline, DriveError } from "./drive";
+import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
+import { recents, forget, dropCached, getCached, type CachedBase } from "./cache";
 import {
   $, $in, el, icon, show, toast, ask, prompt, busy,
   openDialog, closeDialog, topDialog, contextMenu, hideMenu, menuOpen, type MenuItem,
@@ -16,15 +21,20 @@ import {
 
 // ---------- Réglages ----------
 const AUTOLOCK_MINUTES = 5;
+const SYNC_DELAY_MS = 1500;       // envoi vers Drive 1,5 s après la dernière modification
+const PULL_EVERY_MS = 60_000;     // vérification des changements faits ailleurs
 const mobile = () => matchMedia("(max-width:760px)").matches;
 
 // ---------- État ----------
 type SortKey = "title" | "user" | "url" | "notes" | "modified";
 const state = {
   vault: null as Vault | null,             // base déchiffrée (seulement quand ouverte)
-  store: null as Store | null,             // où lire/écrire le fichier
+  store: null as Store | null,             // fichier local (si la base n'est pas dans Drive)
+  sync: null as DriveSync | null,          // synchro Drive (si la base est dans Drive)
+  opening: null as { bytes: ArrayBuffer; cache: CachedBase; status: SyncStatus } | null, // base Drive en attente de déverrouillage
   lockedBytes: null as ArrayBuffer | null, // base rechiffrée pendant le verrouillage
-  dirty: false,
+  dirty: false,                            // modifs pas encore enregistrées NULLE PART
+  newMode: "drive" as "drive" | "local",
   groupId: "",                             // groupe sélectionné dans l'arbre
   entryId: null as string | null,          // entrée sélectionnée
   editingId: null as string | null,        // entrée ouverte dans l'éditeur (null = nouvelle)
@@ -32,6 +42,8 @@ const state = {
   rows: [] as EntryView[],                 // entrées affichées, dans l'ordre
   showPwd: false,
   lastActivity: Date.now(),
+  syncTimer: undefined as number | undefined,
+  syncState: "synced" as SyncStatus["state"],
 };
 const V = () => state.vault!;
 
@@ -46,8 +58,9 @@ function goto(screen: Screen) {
 }
 function setDirty(v: boolean) {
   state.dirty = v;
-  show($("dirty-dot"), v);
+  show($("dirty-dot"), v || !!state.sync?.pending);
   document.title = (v ? "● " : "") + (state.vault ? `${V().name} — Coffre` : "Coffre");
+  if (v && state.sync) scheduleSync();
 }
 function paintMeter(bar: HTMLElement, label: HTMLElement | null, pwd: string) {
   const { bits, level } = strength(pwd);
@@ -69,29 +82,133 @@ function avatar(title: string) {
   a.style.background = `hsl(${hue(title)} 55% 48%)`;
   return a;
 }
+function welcomeError(msg: string) { $("welcome-err").textContent = msg; }
+const driveErrorText = (e: unknown) =>
+  e instanceof Offline ? "Pas de connexion Internet."
+  : e instanceof AuthRequired ? "Connexion Google expirée, réessaie."
+  : e instanceof DriveError ? e.message
+  : `Erreur : ${(e as Error).message ?? e}`;
 
 // ============================================================
-// Accueil : créer / ouvrir
+// Accueil
 // ============================================================
-async function openFile() {
-  if (state.dirty && !(await ask("Des modifications ne sont pas enregistrées. Ouvrir une autre base quand même ?", "Ouvrir", true))) return;
+async function renderWelcome() {
+  show($("drive-zone"), googleConfigured());
+  ($("local-zone") as HTMLDetailsElement).open = !googleConfigured();
+  const list = $("recent-list");
+  const items = await Promise.all(recents().map(async (r) => ({ r, cached: await getCached(r.fileId) })));
+  list.replaceChildren(...items.map(({ r, cached }) => {
+    const x = el("button", { className: "btn icon ghost r-x", title: "Retirer de la liste (le fichier reste dans Drive)" }, icon("x"));
+    x.onclick = async (e) => {
+      e.stopPropagation();
+      const warn = cached?.pending ? " Attention : des modifications faites hors ligne n'ont pas encore été envoyées et seront perdues." : "";
+      if (!(await ask(`Retirer « ${r.name} » de cet appareil ? Le fichier reste dans Google Drive.${warn}`, "Retirer", !!cached?.pending))) return;
+      forget(r.fileId);
+      await dropCached(r.fileId);
+      void renderWelcome();
+    };
+    const li = el("li", { tabIndex: 0 },
+      icon("cloud"),
+      el("div", {},
+        el("div", { className: "r-name" }, r.name.replace(/\.kdbx$/i, "")),
+        el("div", { className: "r-sub" }, cached?.pending ? "Google Drive · modifications en attente d'envoi" : "Google Drive")),
+      x);
+    li.onclick = () => void openDrive(r.fileId);
+    li.onkeydown = (e) => { if (e.key === "Enter") void openDrive(r.fileId); };
+    return li;
+  }));
+  show(list, items.length > 0);
+}
+
+/** Exécute une action Drive, en passant d'abord par Google si besoin. */
+function withGoogle(intent: AuthIntent, run: () => void) {
+  welcomeError("");
+  if (accessToken()) return run();
+  signIn(intent); // la page part vers Google et revient avec l'intention à reprendre
+}
+
+$("w-drive-create").onclick = () => withGoogle({ do: "create" }, () => openNewDialog("drive"));
+$("w-drive-open").onclick = () => withGoogle({ do: "pick" }, () => void showPick());
+$("w-drive-import").onclick = () => withGoogle({ do: "import" }, () => void importToDrive());
+$("w-open").onclick = () => void openLocalFile();
+$("w-create").onclick = () => openNewDialog("local");
+
+async function showPick() {
+  const list = $("pick-list");
+  list.replaceChildren(el("li", { className: "muted" }, "Chargement…"));
+  openDialog("dlg-pick");
+  try {
+    const files = await listBases();
+    list.replaceChildren(...(files.length ? files.map((f) => {
+      const li = el("li", { tabIndex: 0 }, icon("db"), el("span", {}, f.name),
+        el("span", { className: "p-sub" }, new Date(f.modifiedTime).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })));
+      li.onclick = () => { closeDialog("dlg-pick"); void openDrive(f.id); };
+      li.onkeydown = (e) => { if (e.key === "Enter") li.click(); };
+      return li;
+    }) : [el("li", { className: "muted" }, "Aucune base pour l'instant. Crée-en une ou importe un fichier.")]));
+  } catch (e) {
+    if (e instanceof AuthRequired) return signIn({ do: "pick" });
+    list.replaceChildren(el("li", { className: "err" }, driveErrorText(e)));
+  }
+}
+
+async function importToDrive() {
+  const input = $in("file-in");
+  input.value = "";
+  const file = await new Promise<File | null>((resolve) => {
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+  if (!file) return;
+  try {
+    // Le fichier est envoyé tel quel, toujours chiffré : pas besoin du mot de passe ici.
+    const cache = await busy($("scr-welcome"), async () => createInDrive(file.name, await file.arrayBuffer()));
+    toast("Fichier importé dans Google Drive ✓");
+    state.opening = { bytes: cache.bytes, cache, status: { state: "synced", message: "Synchronisé" } };
+    showUnlock(null, cache.name, "drive");
+  } catch (e) {
+    if (e instanceof AuthRequired) return signIn({ do: "import" });
+    welcomeError(`Import impossible : ${driveErrorText(e)}`);
+  }
+}
+
+/** Ouvre une base Drive : télécharge (ou reprend la copie locale), puis demande le mot de passe. */
+async function openDrive(fileId: string) {
+  welcomeError("");
+  const cached = await getCached(fileId);
+  // Pas de jeton : on passe par Google… sauf si on est hors ligne avec une copie locale.
+  if (!accessToken()) {
+    if (!cached || await busy($("scr-welcome"), () => reachable())) return signIn({ do: "open", fileId });
+  }
+  try {
+    state.opening = await busy($("scr-welcome"), () => loadForOpen(fileId));
+    state.store = null;
+    showUnlock(state.opening.status.state === "synced" ? null : state.opening.status.message, state.opening.cache.name, "drive");
+  } catch (e) {
+    if (e instanceof AuthRequired) return signIn({ do: "open", fileId });
+    goto("scr-welcome");
+    welcomeError(`Ouverture impossible : ${driveErrorText(e)}`);
+  }
+}
+
+async function openLocalFile() {
   const store = await pickExisting($in("file-in"));
   if (!store) return;
   state.store = store;
-  state.lockedBytes = null;
-  state.vault = null;
-  setDirty(false);
-  showUnlock(null);
+  state.sync = null;
+  state.opening = null;
+  showUnlock(null, store.name, "local");
 }
-$("w-open").onclick = () => void openFile();
-$("tb-open").onclick = () => void openFile();
 
-$("w-create").onclick = () => {
+function openNewDialog(mode: "drive" | "local") {
+  state.newMode = mode;
+  $("new-h").textContent = mode === "drive" ? "Créer une base dans Google Drive" : "Créer un fichier local";
   $in("new-pwd").value = $in("new-pwd2").value = "";
   $("new-err").textContent = "";
   paintMeter($("new-meter"), $("new-meter-txt"), "");
   openDialog("dlg-new", "new-name");
-};
+}
 $in("new-pwd").oninput = () => paintMeter($("new-meter"), $("new-meter-txt"), $in("new-pwd").value);
 $("form-new").onsubmit = async (ev) => {
   ev.preventDefault();
@@ -101,10 +218,34 @@ $("form-new").onsubmit = async (ev) => {
   if (p1.length < 8) return void (err.textContent = "8 caractères minimum (vise plutôt 15+).");
   if (p1 !== p2) return void (err.textContent = "Les deux mots de passe ne correspondent pas.");
   err.textContent = "";
+
+  if (state.newMode === "drive") {
+    await busy($("form-new"), async () => {
+      err.textContent = "Création dans Google Drive…";
+      const vault = Vault.create(name, p1);
+      try {
+        const cache = await createInDrive(fileNameFor(name), await vault.save());
+        closeDialog("dlg-new");
+        $in("new-pwd").value = $in("new-pwd2").value = "";
+        state.vault = vault;
+        state.store = null;
+        startSync(cache, { state: "synced", message: "Synchronisé", at: new Date() });
+        openVault();
+        setDirty(false);
+        toast("Base créée dans Google Drive (dossier « Coffre ») ✓");
+      } catch (e) {
+        if (e instanceof AuthRequired) return signIn({ do: "create" });
+        err.textContent = `Création impossible : ${driveErrorText(e)}`;
+      }
+    });
+    return;
+  }
+
   const store = await pickNew(fileNameFor(name)); // emplacement choisi tout de suite
   if (!store) return;
   closeDialog("dlg-new");
   state.store = store;
+  state.sync = null;
   state.vault = Vault.create(name, p1);
   $in("new-pwd").value = $in("new-pwd2").value = "";
   openVault();
@@ -113,10 +254,11 @@ $("form-new").onsubmit = async (ev) => {
 };
 
 // ============================================================
-// Déverrouillage (ouverture d'un fichier ou après verrouillage)
+// Déverrouillage (ouverture ou après verrouillage)
 // ============================================================
-function showUnlock(note: string | null) {
-  $("unlock-file").textContent = state.store?.name ?? "";
+function showUnlock(note: string | null, fileName?: string, source?: "drive" | "local") {
+  if (fileName) $("unlock-file").textContent = fileName;
+  if (source) $("unlock-src-ic").firstElementChild!.setAttribute("href", source === "drive" ? "#i-cloud" : "#i-db");
   $("unlock-note").textContent = note ?? "";
   show($("unlock-note"), !!note);
   $in("unlock-pwd").value = "";
@@ -130,26 +272,119 @@ $("form-unlock").onsubmit = (ev) => {
   void busy($("form-unlock"), async () => {
     $("unlock-err").textContent = "Déchiffrement…";
     try {
-      const bytes = state.lockedBytes ?? (await state.store!.read());
+      const bytes = state.lockedBytes ?? state.opening?.bytes ?? (await state.store!.read());
       state.vault = await Vault.open(bytes, $in("unlock-pwd").value);
       const resumed = !!state.lockedBytes;
       state.lockedBytes = null;
       $in("unlock-pwd").value = "";
       $("unlock-err").textContent = "";
+      if (state.opening) {
+        // Base Drive tout juste ouverte : on démarre la synchro
+        const { cache, status } = state.opening;
+        state.opening = null;
+        startSync(cache, status);
+        if (status.state !== "synced") void syncNow();
+      }
       openVault(resumed);
       setDirty(state.dirty);
+      if (resumed && state.sync) void syncNow();
     } catch (e) {
       $("unlock-err").textContent = errorText(e);
       $in("unlock-pwd").select();
     }
   });
 };
-$("unlock-cancel").onclick = async () => {
-  if (state.dirty && !(await ask("Des modifications n'ont pas été enregistrées. Fermer la base quand même ?", "Fermer", true))) return;
-  Object.assign(state, { lockedBytes: null, store: null, vault: null });
+$("unlock-cancel").onclick = () => void closeVault();
+
+/** Ferme la base et revient à l'accueil (en envoyant d'abord ce qui doit l'être). */
+async function closeVault() {
+  if (state.vault && state.sync) await syncNow();
+  if (state.dirty && !state.sync && !(await ask("Des modifications n'ont pas été enregistrées. Fermer la base quand même ?", "Fermer", true))) return;
+  if (state.sync?.pending) toast("Modifications gardées sur l'appareil : elles seront envoyées à la prochaine ouverture");
+  clearTimeout(state.syncTimer);
+  Object.assign(state, { lockedBytes: null, store: null, vault: null, sync: null, opening: null });
+  show($("tb-sync"), false);
   setDirty(false);
+  $("rows").replaceChildren();
+  $("tree").replaceChildren();
   goto("scr-welcome");
+  void renderWelcome();
+}
+$("tb-open").onclick = () => void closeVault();
+
+// ============================================================
+// Synchro Google Drive
+// ============================================================
+function startSync(cache: CachedBase, status: SyncStatus) {
+  state.sync = new DriveSync(cache, setSyncStatus);
+  show($("tb-sync"));
+  setSyncStatus(status);
+}
+
+function setSyncStatus(s: SyncStatus) {
+  state.syncState = s.state;
+  const btn = $("tb-sync");
+  btn.className = `sync-btn ${s.state}`;
+  btn.title = s.state === "auth" ? "Cliquer pour se reconnecter à Google" : `${s.message} — cliquer pour synchroniser`;
+  const ic = { synced: "cloud-ok", syncing: "sync", pending: "cloud", offline: "cloud-off", auth: "cloud-off", error: "cloud-off" }[s.state];
+  btn.querySelector("use")!.setAttribute("href", `#i-${ic}`);
+  $("sync-text").textContent =
+    s.state === "synced" ? (s.at ? `Synchronisé ${s.at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : "Synchronisé")
+    : s.state === "syncing" ? "Synchro…"
+    : s.state === "auth" ? "Se reconnecter"
+    : s.state === "offline" ? "Hors ligne"
+    : s.state === "pending" ? "En attente"
+    : "Erreur de synchro";
+  show($("dirty-dot"), state.dirty || !!state.sync?.pending);
+  if (s.state === "error") toast(s.message);
+}
+
+function scheduleSync() {
+  clearTimeout(state.syncTimer);
+  state.syncTimer = window.setTimeout(() => void syncNow(), SYNC_DELAY_MS);
+}
+
+/** Synchronise maintenant. Les modifs locales sont soit envoyées, soit gardées sur l'appareil. */
+async function syncNow(): Promise<void> {
+  clearTimeout(state.syncTimer);
+  if (!state.vault || !state.sync) return;
+  if (!accessToken()) {
+    // Jeton expiré : on garde les modifs sur l'appareil en attendant la reconnexion
+    if (state.dirty) await state.sync.stash(V());
+    state.dirty = false;
+    setSyncStatus(await reachable()
+      ? { state: "auth", message: "Reconnexion Google nécessaire" }
+      : { state: "offline", message: state.sync.pending ? "Hors ligne — modifications en attente" : "Hors ligne" });
+    return;
+  }
+  const local = state.dirty;
+  state.dirty = false; // à partir d'ici, les modifs sont soit envoyées, soit gardées en attente
+  const merged = await state.sync.sync(V(), local);
+  setDirty(state.dirty);
+  if (merged) {
+    refresh();
+    toast("Changements faits sur un autre appareil fusionnés ✓");
+  }
+}
+
+$("tb-sync").onclick = async () => {
+  if (!state.sync) return;
+  if (state.syncState === "auth") {
+    // Repasser par Google quitte la page : on verrouille d'abord (base gardée chiffrée sur l'appareil)
+    const fileId = state.sync.fileId;
+    if (!(await ask("Pour se reconnecter, Coffre va passer par la page Google puis te redemander ton mot de passe maître. Tes modifications sont gardées.", "Continuer"))) return;
+    if (state.vault) await state.sync.stash(V());
+    state.vault = null;
+    state.dirty = false;
+    signIn({ do: "resume", fileId });
+    return;
+  }
+  await syncNow();
 };
+
+// Changements faits ailleurs : vérification régulière, au retour sur l'appli et au retour du réseau
+setInterval(() => { if (document.visibilityState === "visible" && state.vault && state.sync) void syncNow(); }, PULL_EVERY_MS);
+window.addEventListener("online", () => { if (state.vault && state.sync) void syncNow(); });
 
 // ============================================================
 // Coffre ouvert
@@ -539,7 +774,14 @@ function longPress(node: HTMLElement, fn: (x: number, y: number) => void) {
 // Enregistrer
 // ============================================================
 async function save() {
-  if (!state.vault || !state.store) return;
+  if (!state.vault) return;
+  if (state.sync) {
+    await syncNow();
+    if (state.syncState === "synced") toast("Synchronisé avec Google Drive ✓");
+    else if (state.syncState !== "error") toast("Modifications gardées sur l'appareil : envoi dès que possible");
+    return;
+  }
+  if (!state.store) return;
   try {
     await state.store.write(await V().save());
     setDirty(false);
@@ -558,12 +800,15 @@ async function lock(reason: "manual" | "auto") {
   if (!state.vault) return;
   hideMenu();
   for (const id of ["dlg-entry", "dlg-gen", "dlg-ask"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
+  clearTimeout(state.syncTimer);
   state.lockedBytes = await V().save();
+  // Base Drive : les modifs pas encore envoyées sont gardées (chiffrées) sur l'appareil
+  if (state.sync && state.dirty) { await state.sync.stashBytes(state.lockedBytes); state.dirty = false; }
   state.vault = null;
   $("rows").replaceChildren();
   $("tree").replaceChildren();
   closeDrawer();
-  const unsaved = state.dirty ? " Tes modifications non enregistrées sont conservées (chiffrées)." : "";
+  const unsaved = state.dirty || state.sync?.pending ? " Tes modifications non envoyées sont conservées (chiffrées)." : "";
   showUnlock((reason === "auto" ? `Verrouillée après ${AUTOLOCK_MINUTES} min d'inactivité.` : "Base verrouillée.") + unsaved);
 }
 
@@ -580,6 +825,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     checkIdle();
     if (clipboardPending()) void clearClipboard();
+    if (state.vault && state.sync) void syncNow(); // récupère ce qui a changé ailleurs
+  } else if (state.vault && state.sync && state.dirty) {
+    void state.sync.stash(V()).then(() => { state.dirty = false; }); // l'appli passe en arrière-plan : on met à l'abri
   }
 });
 window.addEventListener("beforeunload", (e) => { if (state.dirty) e.preventDefault(); });
@@ -637,6 +885,22 @@ $in("search").addEventListener("keydown", (e) => {
     selectEntry(state.rows[0].id, false);
   }
 });
+
+// ============================================================
+// Démarrage : retour de Google ?
+// ============================================================
+{
+  const back = consumeRedirect();
+  void renderWelcome();
+  if (back && "error" in back) welcomeError(back.error);
+  else if (back) {
+    const i = back.intent;
+    if (i.do === "open" || i.do === "resume") void openDrive(i.fileId);
+    else if (i.do === "pick") void showPick();
+    else if (i.do === "create") openNewDialog("drive");
+    else if (i.do === "import") toast("Connecté à Google ✓ — clique à nouveau sur « Importer » pour choisir le fichier");
+  }
+}
 
 // ============================================================
 // Mise à jour de l'appli (PWA)

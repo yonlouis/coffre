@@ -8,14 +8,14 @@ import pkg from "./package.json" with { type: "json" };
  * (le serveur de dev de Vite injecte des scripts qu'elle bloquerait).
  * - rien ne se charge depuis un autre site ;
  * - 'wasm-unsafe-eval' est nécessaire pour Argon2 (WebAssembly) ;
- * - connect-src sera ouvert à Google Drive en V2, et à rien d'autre.
+ * - connect-src : seule l'API Google Drive est joignable, rien d'autre.
  */
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://www.googleapis.com",
   "manifest-src 'self'",
   "worker-src 'self'",
   "object-src 'none'",

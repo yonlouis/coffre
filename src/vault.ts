@@ -128,6 +128,22 @@ export class Vault {
     this.db.merge(remote.db);
   }
 
+  /**
+   * Fusionne une autre version de la base avec les identifiants déjà en mémoire
+   * (pas besoin de redemander le mot de passe pendant la synchro).
+   * Échoue avec WrongPasswordError si le mot de passe maître a changé ailleurs.
+   */
+  async mergeBytes(bytes: ArrayBuffer): Promise<void> {
+    let remote: kdbxweb.Kdbx;
+    try {
+      remote = await kdbxweb.Kdbx.load(bytes, this.db.credentials);
+    } catch (e) {
+      if (e instanceof kdbxweb.KdbxError && e.code === kdbxweb.Consts.ErrorCodes.InvalidKey) throw new WrongPasswordError();
+      throw e;
+    }
+    this.db.merge(remote);
+  }
+
   // ======================= Groupes =======================
   get rootId(): string { return this.db.getDefaultGroup().uuid.id; }
   get binId(): string | null {

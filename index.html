@@ -33,6 +33,11 @@
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></symbol>
+  <symbol id="i-cloud-ok" viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/><path d="M9.5 13l2 2 3.5-3.5"/></symbol>
+  <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 8.5A5 5 0 0 0 7 18h10M20.5 16.5A4.5 4.5 0 0 0 18 9a6 6 0 0 0-7.6-4.7"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
   <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></symbol>
 </svg>
 
@@ -46,11 +51,26 @@
   <div class="welcome">
     <img src="./icons/icon.svg" alt="" class="welcome-logo">
     <h1>Bienvenue dans Coffre</h1>
-    <p class="muted">Gestionnaire de mots de passe compatible KeePass (.kdbx).<br>Le déchiffrement se fait sur ton appareil, rien n'est envoyé ailleurs.</p>
-    <div class="welcome-actions">
-      <button class="btn big" id="w-create"><svg class="ic"><use href="#i-plus"/></svg>Créer une base</button>
-      <button class="btn big primary" id="w-open"><svg class="ic"><use href="#i-open"/></svg>Ouvrir une base</button>
+    <p class="muted">Gestionnaire de mots de passe compatible KeePass (.kdbx).<br>Le déchiffrement se fait sur ton appareil, rien n'est envoyé en clair.</p>
+
+    <div class="err" id="welcome-err" role="alert"></div>
+
+    <div id="drive-zone">
+      <ul class="recent-list" id="recent-list"></ul>
+      <div class="welcome-actions">
+        <button class="btn big primary" id="w-drive-create"><svg class="ic"><use href="#i-plus"/></svg>Créer une base dans Drive</button>
+        <button class="btn big" id="w-drive-open"><svg class="ic"><use href="#i-cloud"/></svg>Ouvrir depuis Drive</button>
+      </div>
+      <button class="btn ghost small" id="w-drive-import"><svg class="ic"><use href="#i-upload"/></svg>Importer un fichier .kdbx dans Drive</button>
     </div>
+
+    <details class="local-zone" id="local-zone">
+      <summary>Fichier local (sans synchro)</summary>
+      <div class="welcome-actions">
+        <button class="btn" id="w-create"><svg class="ic"><use href="#i-plus"/></svg>Créer un fichier local</button>
+        <button class="btn" id="w-open"><svg class="ic"><use href="#i-open"/></svg>Ouvrir un fichier local</button>
+      </div>
+    </details>
     <p class="muted small version">Coffre v<span id="app-version"></span></p>
   </div>
   <input type="file" id="file-in" accept=".kdbx" class="hidden">
@@ -60,7 +80,7 @@
 <section id="scr-unlock" class="center-screen hidden">
   <form class="unlock" id="form-unlock">
     <h2>Déverrouiller la base</h2>
-    <div class="unlock-file"><svg class="ic"><use href="#i-db"/></svg><span id="unlock-file"></span></div>
+    <div class="unlock-file"><svg class="ic" id="unlock-src-ic"><use href="#i-db"/></svg><span id="unlock-file"></span></div>
     <p class="muted small hidden" id="unlock-note"></p>
     <label for="unlock-pwd">Mot de passe maître</label>
     <div class="input-group">
@@ -80,7 +100,7 @@
   <header class="toolbar">
     <button class="tb mobile-only" id="tb-groups" title="Groupes"><svg class="ic"><use href="#i-menu"/></svg></button>
     <div class="tb-group">
-      <button class="tb" id="tb-open" title="Ouvrir une autre base"><svg class="ic"><use href="#i-open"/></svg></button>
+      <button class="tb" id="tb-open" title="Fermer et revenir à l'accueil"><svg class="ic"><use href="#i-open"/></svg></button>
       <button class="tb" id="tb-save" title="Enregistrer (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><i class="dot hidden" id="dirty-dot"></i></button>
       <button class="tb" id="tb-lock" title="Verrouiller (Ctrl+L)"><svg class="ic"><use href="#i-lock"/></svg></button>
     </div>
@@ -97,6 +117,9 @@
     <div class="tb-group">
       <button class="tb" id="tb-gen" title="Générateur de mots de passe (Ctrl+G)"><svg class="ic"><use href="#i-dice"/></svg></button>
     </div>
+    <button class="sync-btn hidden" id="tb-sync" title="Synchroniser avec Google Drive">
+      <svg class="ic"><use href="#i-cloud"/></svg><span id="sync-text"></span>
+    </button>
     <span class="spacer"></span>
     <label class="search">
       <svg class="ic"><use href="#i-search"/></svg>
@@ -250,6 +273,17 @@
       <button type="submit" class="btn primary">Créer</button>
     </footer>
   </form>
+</div>
+
+<!-- ======================= CHOIX D'UNE BASE DANS DRIVE ======================= -->
+<div class="modal hidden" id="dlg-pick" role="dialog" aria-modal="true" aria-labelledby="pick-h">
+  <div class="dialog">
+    <header class="dlg-head"><h2 id="pick-h">Tes bases dans Google Drive</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body">
+      <ul class="pick-list" id="pick-list"></ul>
+      <p class="muted small">Coffre ne voit que les bases qu'il a créées ou importées. Un fichier créé ailleurs (par KeePassXC, par exemple) s'ajoute avec « Importer un fichier .kdbx dans Drive ».</p>
+    </div>
+  </div>
 </div>
 
 <!-- ======================= SAISIE / CONFIRMATION ======================= -->

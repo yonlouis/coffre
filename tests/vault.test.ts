@@ -73,6 +73,47 @@ describe("Vault", () => {
   });
 });
 
+describe("Synchro", () => {
+  it("fusionne sans redemander le mot de passe, modifications et suppressions comprises", async () => {
+    const base = Vault.create("Test", PWD);
+    const shared = base.upsert(entry("Partagé", { Password: "v1" }));
+    const gone = base.upsert(entry("À supprimer"));
+    const bytes = await base.save();
+
+    const pc = await Vault.open(bytes, PWD);
+    const phone = await Vault.open(bytes, PWD);
+    pc.upsert(entry("Partagé", { Password: "v2-pc" }), shared); // modifié sur PC
+    phone.remove(gone);                                          // supprimé sur Android
+    phone.upsert(entry("Nouveau Android"));
+
+    await pc.mergeBytes(await phone.save());
+    const titles = pc.entries().map((e) => e.title).sort();
+    expect(titles).toEqual(["Nouveau Android", "Partagé"]);
+    expect(pc.password(shared)).toBe("v2-pc");
+    expect(pc.entries({ groupId: pc.binId! }).map((e) => e.title)).toEqual(["À supprimer"]);
+  });
+
+  it("garde la modification la plus récente quand la même entrée change des deux côtés", async () => {
+    const base = Vault.create("Test", PWD);
+    const id = base.upsert(entry("Site", { Password: "orig" }));
+    const bytes = await base.save();
+    const pc = await Vault.open(bytes, PWD);
+    const phone = await Vault.open(bytes, PWD);
+    pc.upsert(entry("Site", { Password: "pc" }), id);
+    await new Promise((r) => setTimeout(r, 1100)); // horodatage plus récent côté téléphone
+    phone.upsert(entry("Site", { Password: "android" }), id);
+    await pc.mergeBytes(await phone.save());
+    expect(pc.password(id)).toBe("android");
+    expect(pc.get(id).historyCount).toBeGreaterThanOrEqual(1); // la version PC reste dans l'historique
+  });
+
+  it("refuse de fusionner une base dont le mot de passe maître a changé", async () => {
+    const a = Vault.create("Test", PWD);
+    const other = Vault.create("Test", "autre mot de passe");
+    await expect(a.mergeBytes(await other.save())).rejects.toBeInstanceOf(WrongPasswordError);
+  });
+});
+
 describe("Groupes", () => {
   it("crée une arborescence, y range des entrées et la retrouve après réouverture", async () => {
     const v = Vault.create("Test", PWD);

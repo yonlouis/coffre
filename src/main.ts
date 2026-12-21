@@ -15,8 +15,8 @@ import { listBases, reachable, AuthRequired, Offline, DriveError } from "./drive
 import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
 import { recents, forget, dropCached, getCached, type CachedBase } from "./cache";
 import {
-  state as quickState, enable as quickEnable, unlock as quickUnlock, disable as quickDisable,
-  touchFullUnlock, QuickUnlockError, QUICK_MAX_DAYS,
+  info as quickInfo, support as quickSupport, enableDevice, enablePhone, unlock as quickUnlock,
+  disable as quickDisable, touchFullUnlock, isDesktop, QuickUnlockError, QUICK_MAX_DAYS, type QuickMode,
 } from "./quick-unlock";
 import {
   $, $in, el, icon, show, toast, ask, prompt, busy,
@@ -287,13 +287,22 @@ function baseKey(): string | null {
 /** Affiche (ou non) le bouton empreinte sur l'écran de déverrouillage, et le lance si possible. */
 async function prepareBio(auto: boolean) {
   const key = baseKey();
-  const st = key ? await quickState(key) : "unsupported";
-  show($("unlock-bio"), st === "ready");
-  show($("bio-or"), st === "ready");
-  $("bio-note").textContent = st === "expired"
+  const { state: st0, mode } = key ? await quickInfo(key) : { state: "unsupported" as const, mode: "device" as QuickMode };
+  let st: string = st0;
+  let note = st === "expired"
     ? `Pour ta sécurité, le mot de passe maître est redemandé tous les ${QUICK_MAX_DAYS} jours. L'empreinte refonctionnera ensuite.`
     : "";
-  show($("bio-note"), st === "expired");
+  // L'empreinte du téléphone passe par Internet (et le Bluetooth) : inutile de la proposer hors ligne
+  if (st === "ready" && mode === "phone" && !(await reachable())) {
+    st = "offline";
+    note = "Hors ligne : l'empreinte du téléphone a besoin d'Internet. Utilise ton mot de passe maître.";
+  }
+  $("unlock-bio-label").textContent = mode === "phone" ? "Déverrouiller avec l'empreinte du téléphone" : "Déverrouiller avec l'empreinte";
+  $("unlock-bio").querySelector("use")!.setAttribute("href", mode === "phone" ? "#i-phone" : "#i-finger");
+  show($("unlock-bio"), st === "ready");
+  show($("bio-or"), st === "ready");
+  $("bio-note").textContent = note;
+  show($("bio-note"), !!note);
   if (st === "ready") {
     // Le navigateur n'accepte la demande d'empreinte que juste après un geste de l'utilisateur.
     const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
@@ -374,20 +383,35 @@ const askedKey = (key: string) => `coffre.bio.asked.${key}`;
 
 /** Propose l'empreinte une fois par base et par appareil, juste après une ouverture au mot de passe. */
 async function offerBio(key: string) {
-  if ((await quickState(key)) !== "off") return;
+  if ((await quickInfo(key)).state !== "off") return;
   try { if (localStorage.getItem(askedKey(key))) return; localStorage.setItem(askedKey(key), "1"); } catch { return; }
+  const sup = await quickSupport();
+  if (sup.phone) return chooseBio(key, sup.device); // PC : téléphone ou Windows Hello
   if (await ask("Déverrouiller cette base avec ton empreinte digitale (ou ton visage) sur cet appareil, au lieu de taper le mot de passe maître ?", "Activer")) {
-    await enableBio(key);
+    await enableBio(key, "device");
   }
 }
 
-async function enableBio(key: string) {
+/** Sur PC : choix entre l'empreinte du téléphone et Windows Hello. */
+function chooseBio(key: string, deviceAvailable: boolean) {
+  show($("bio-pick-device"), deviceAvailable);
+  $("bio-pick-phone").onclick = () => { closeDialog("dlg-bio"); void enableBio(key, "phone"); };
+  $("bio-pick-device").onclick = () => { closeDialog("dlg-bio"); void enableBio(key, "device"); };
+  openDialog("dlg-bio", "bio-pick-phone");
+}
+
+async function enableBio(key: string, mode: QuickMode) {
   if (!state.vault) return;
   let hash: Uint8Array | null = null;
   try {
     hash = await V().passwordHash();
-    await quickEnable(key, `Coffre – ${V().name}`, hash);
-    toast(`Empreinte activée ✓ — mot de passe maître redemandé tous les ${QUICK_MAX_DAYS} jours`);
+    if (mode === "phone") {
+      toast("Scanne le QR code avec ton téléphone, puis pose ton doigt");
+      await enablePhone(key, hash);
+    } else {
+      await enableDevice(key, `Coffre – ${V().name}`, hash);
+    }
+    toast(`${mode === "phone" ? "Empreinte du téléphone" : "Empreinte"} activée ✓ — mot de passe maître redemandé tous les ${QUICK_MAX_DAYS} jours`);
   } catch (e) {
     toast(e instanceof QuickUnlockError ? e.message : `Activation impossible : ${(e as Error).message}`);
   } finally {
@@ -398,8 +422,8 @@ async function enableBio(key: string) {
 
 async function refreshBioToolbar() {
   const key = baseKey();
-  const st = key ? await quickState(key) : "unsupported";
-  show($("tb-bio"), st !== "unsupported");
+  const st = key ? (await quickInfo(key)).state : "unsupported";
+  show($("tb-bio"), st !== "unsupported" || isDesktop()); // sur PC, toujours visible pour expliquer quoi faire
   show($("bio-dot"), st === "ready" || st === "expired");
   $("tb-bio").title = st === "off" ? "Activer le déverrouillage par empreinte" : "Déverrouillage par empreinte activé — cliquer pour le désactiver";
 }
@@ -407,8 +431,14 @@ async function refreshBioToolbar() {
 $("tb-bio").onclick = async () => {
   const key = baseKey();
   if (!key || !state.vault) return;
-  const st = await quickState(key);
-  if (st === "off") return void enableBio(key);
+  const { state: st } = await quickInfo(key);
+  if (st === "unsupported") {
+    return toast("Empreinte indisponible sur ce PC : allume le Bluetooth (pour utiliser l'empreinte du téléphone), ou mets Windows à jour (pour Windows Hello), puis recharge Coffre.");
+  }
+  if (st === "off") {
+    const sup = await quickSupport();
+    return sup.phone ? chooseBio(key, sup.device) : void enableBio(key, "device");
+  }
   if (await ask("Désactiver le déverrouillage par empreinte pour cette base sur cet appareil ? Le mot de passe maître sera de nouveau demandé.", "Désactiver", true)) {
     await quickDisable(key);
     await refreshBioToolbar();

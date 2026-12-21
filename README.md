@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.0)
+## Fonctions (v3.1)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -33,7 +33,15 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Proposé après la création ou l'ouverture d'une base ; activable/désactivable avec le bouton 👆 de la barre d'outils
 - Stocké sur l'appareil : uniquement l'empreinte SHA-256 du mot de passe maître, **chiffrée** (AES-256-GCM) avec une clé que seul le capteur biométrique peut régénérer. Jamais le mot de passe lui-même.
 - Mot de passe maître complet redemandé tous les 14 jours
-- Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows : Windows Hello à jour (février 2026 ou plus récent).
+- **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
+- Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Hors ligne
+
+- L'appli elle-même fonctionne sans réseau (PWA) une fois ouverte une première fois sur l'appareil
+- Chaque base déjà ouverte sur l'appareil reste accessible hors ligne (copie chiffrée), avec le mot de passe maître ou l'empreinte de l'appareil
+- Les modifications faites hors ligne sont envoyées et fusionnées au retour du réseau
+- L'empreinte du téléphone pour le PC demande Internet : hors ligne, le PC propose le mot de passe maître (ou Windows Hello s'il est activé)
 
 ## Mise en ligne sur GitHub Pages (une seule fois)
 

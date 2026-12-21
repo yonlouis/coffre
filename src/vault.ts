@@ -66,6 +66,21 @@ const binBytes = (b: StoredBinary): Uint8Array => {
 };
 const binSize = (b: StoredBinary): number => binValue(b).byteLength;
 
+/** Abonnement, crédit ou autre dépense récurrente (onglet « Abonnements »). */
+export type BudgetKind = "abonnement" | "credit" | "autre";
+export type BudgetFreq = "mensuel" | "annuel";
+export interface BudgetInput {
+  name: string;
+  kind: BudgetKind;
+  amount: number;        // en euros, par échéance
+  freq: BudgetFreq;
+  next: string;          // prochain prélèvement AAAA-MM-JJ, ou ""
+  end: string;           // dernière échéance d'un crédit AAAA-MM, ou ""
+  notes: string;
+}
+export interface BudgetItem extends BudgetInput { id: string; modified: Date | undefined }
+const BUDGET_MARK = "coffre.budget";
+
 /** Vue d'un groupe, à plat dans l'ordre de l'arbre (depth = niveau d'indentation). */
 export interface GroupView {
   id: string;
@@ -86,6 +101,10 @@ export class WrongPasswordError extends Error {
 const credentials = (password: string) =>
   new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(password));
 
+const field = (entry: kdbxweb.KdbxEntry, key: string): string => {
+  const v = entry.fields.get(key);
+  return v == null ? "" : v instanceof kdbxweb.ProtectedValue ? v.getText() : String(v);
+};
 const text = (entry: kdbxweb.KdbxEntry, key: Field | "TOTP Seed"): string => {
   const v = entry.fields.get(key);
   if (v == null) return "";
@@ -206,11 +225,63 @@ export class Vault {
     return false;
   }
 
+  // ======================= Abonnements =======================
+  // Rangés dans un groupe « Abonnements » repéré par une donnée cachée (customData) :
+  // chiffrés et synchronisés comme le reste, mais absents de la liste des mots de passe.
+  // KeePassXC les montre comme des entrées ordinaires avec des champs supplémentaires.
+
+  private isBudget(g: kdbxweb.KdbxGroup): boolean { return g.customData?.get(BUDGET_MARK)?.value === "1"; }
+  private budgetGroups(): kdbxweb.KdbxGroup[] {
+    return this.db.getDefaultGroup().groups.filter((g) => this.isBudget(g));
+  }
+  private budgetGroup(): kdbxweb.KdbxGroup {
+    const found = this.budgetGroups()[0];
+    if (found) return found;
+    const g = this.db.createGroup(this.db.getDefaultGroup(), "Abonnements");
+    g.customData = new Map([[BUDGET_MARK, { value: "1", lastModified: new Date() }]]);
+    return g;
+  }
+
+  budgetItems(): BudgetItem[] {
+    // plusieurs groupes possibles si deux appareils l'ont créé avant de se synchroniser
+    return this.budgetGroups().flatMap((g) => g.entries).map((e) => ({
+      id: e.uuid.id,
+      name: text(e, "Title"),
+      kind: (["abonnement", "credit", "autre"].includes(field(e, "Type")) ? field(e, "Type") : "abonnement") as BudgetKind,
+      amount: Number(field(e, "Montant").replace(",", ".")) || 0,
+      freq: field(e, "Fréquence") === "annuel" ? "annuel" : "mensuel",
+      next: /^\d{4}-\d{2}-\d{2}$/.test(field(e, "Échéance")) ? field(e, "Échéance") : "",
+      end: /^\d{4}-\d{2}$/.test(field(e, "Fin")) ? field(e, "Fin") : "",
+      notes: text(e, "Notes"),
+      modified: e.times.lastModTime,
+    }));
+  }
+
+  saveBudgetItem(d: BudgetInput, id?: string): string {
+    const values: [string, string][] = [
+      ["Title", d.name.trim() || "Sans nom"], ["Type", d.kind], ["Montant", (Math.round(d.amount * 100) / 100).toFixed(2)],
+      ["Fréquence", d.freq], ["Échéance", d.next], ["Fin", d.kind === "credit" ? d.end : ""], ["Notes", d.notes],
+    ];
+    let e: kdbxweb.KdbxEntry;
+    if (id) {
+      e = this.find(id);
+      if (values.some(([k, v]) => field(e, k) !== v)) e.pushHistory();
+    } else {
+      e = this.db.createEntry(this.budgetGroup());
+    }
+    for (const [k, v] of values) e.fields.set(k, v);
+    e.times.update();
+    return e.uuid.id;
+  }
+
+  removeBudgetItem(id: string): void { this.db.remove(this.find(id)); }
+
   /** Arbre des groupes, aplati dans l'ordre d'affichage. La corbeille est toujours en dernier. */
   groups(): GroupView[] {
     const out: GroupView[] = [];
     const bin = this.binId;
     const visit = (g: kdbxweb.KdbxGroup, depth: number, parentId: string | null, inBin: boolean) => {
+      if (this.isBudget(g)) return; // l'onglet Abonnements a son propre affichage
       const isBin = g.uuid.id === bin;
       out.push({
         id: g.uuid.id, name: g.name ?? "", depth, parentId,
@@ -260,7 +331,7 @@ export class Vault {
 
   // ======================= Entrées =======================
   private *walk(from: kdbxweb.KdbxGroup, includeBin: boolean): Generator<kdbxweb.KdbxEntry> {
-    if (!includeBin && from.uuid.id === this.binId) return;
+    if (!includeBin && (from.uuid.id === this.binId || this.isBudget(from))) return;
     yield* from.entries;
     for (const sg of from.groups) yield* this.walk(sg, includeBin);
   }

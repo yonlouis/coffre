@@ -24,6 +24,7 @@
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7L13 4.4a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h11v4"/><path d="M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2" fill="currentColor"/></symbol>
   <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="16" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="16" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="16" r="1.2" fill="currentColor"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
@@ -164,6 +165,10 @@
       <input type="search" id="search" placeholder="Rechercher (Ctrl+F)…" aria-label="Rechercher">
     </label>
   </header>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab active" role="tab" data-tab="pwd" aria-selected="true"><svg class="ic"><use href="#i-key"/></svg>Mots de passe</button>
+    <button class="tab" role="tab" data-tab="budget" aria-selected="false"><svg class="ic"><use href="#i-wallet"/></svg>Abonnements</button>
+  </nav>
 
   <div class="panes">
     <aside class="tree" id="tree-pane">
@@ -225,6 +230,21 @@
       </section>
     </main>
   </div>
+  <section class="budget hidden" id="budget" role="tabpanel" aria-label="Abonnements et crédits">
+    <div class="b-head">
+      <div>
+        <div class="b-label">Total par mois</div>
+        <div class="b-total" id="b-total"></div>
+        <div class="muted small" id="b-year"></div>
+      </div>
+      <button class="btn primary" id="b-add"><svg class="ic"><use href="#i-plus"/></svg>Ajouter</button>
+    </div>
+    <div id="b-sections"></div>
+    <div class="b-empty hidden" id="b-empty">
+      <p><b>Aucun abonnement pour l'instant.</b></p>
+      <p class="muted">Ajoute tes abonnements (YouTube, Netflix, salle de sport…) et tes crédits en cours : Coffre calcule ce que ça te coûte chaque mois et te dit quand ça tombe.</p>
+    </div>
+  </section>
   <button class="fab" id="fab-new" aria-label="Nouvelle entrée"><svg class="ic"><use href="#i-plus"/></svg></button>
 </section>
 
@@ -335,6 +355,43 @@
 </div>
 
 <!-- ======================= VÉRIFICATION DES FUITES ======================= -->
+<!-- ======================= ABONNEMENT ======================= -->
+<div class="modal hidden" id="dlg-budget" role="dialog" aria-modal="true" aria-labelledby="bud-h">
+  <form class="dialog" id="form-budget">
+    <header class="dlg-head"><h2 id="bud-h">Nouvel abonnement</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body form-grid">
+      <label for="b-name">Nom</label>
+      <input type="text" id="b-name" required placeholder="YouTube Premium, prêt auto…">
+      <label for="b-kind">Type</label>
+      <select id="b-kind"><option value="abonnement">Abonnement</option><option value="credit">Crédit</option><option value="autre">Autre dépense</option></select>
+      <label for="b-amount">Montant</label>
+      <div class="input-group amount">
+        <input type="text" id="b-amount" inputmode="decimal" required placeholder="12,99" autocomplete="off">
+        <span class="unit">€</span>
+        <select id="b-freq" aria-label="Fréquence"><option value="mensuel">par mois</option><option value="annuel">par an</option></select>
+      </div>
+      <label for="b-next">Prochain prélèvement</label>
+      <div>
+        <input type="date" id="b-next">
+        <div class="muted small">Facultatif : Coffre en déduit les suivantes.</div>
+      </div>
+      <label for="b-end" class="credit-only">Dernière échéance</label>
+      <div class="credit-only">
+        <input type="month" id="b-end">
+        <div class="muted small">Pour calculer ce qu'il reste à payer.</div>
+      </div>
+      <label for="b-notes">Notes</label>
+      <textarea id="b-notes" rows="2" class="short"></textarea>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn danger hidden" id="b-del"><svg class="ic"><use href="#i-trash"/></svg>Supprimer</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Annuler</button>
+      <button type="submit" class="btn primary">OK</button>
+    </footer>
+  </form>
+</div>
+
 <!-- ======================= PIÈCE JOINTE ======================= -->
 <div class="modal hidden" id="dlg-file" role="dialog" aria-modal="true" aria-labelledby="file-h">
   <div class="dialog wide">

@@ -12,7 +12,8 @@ import "@fontsource/space-grotesk/600.css";
 import "@fontsource/space-grotesk/700.css";
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo } from "./vault";
+import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo, type BudgetItem, type BudgetKind, type BudgetFreq } from "./vault";
+import { monthly, nextDue, remaining, totalMonthly, isOver, euros } from "./budget";
 import { DEFAULT_GEN, generate, strength, type GenOptions } from "./generator";
 import { pickExisting, pickNew, fileNameFor, type Store } from "./storage";
 import { copySecret, clear as clearClipboard, clipboardPending } from "./clipboard";
@@ -53,7 +54,9 @@ const state = {
   editingId: null as string | null,
   // pièces jointes en cours d'édition : gardées, retirées, ajoutées (validées avec « OK »)
   files: { kept: [] as AttachmentInfo[], removed: [] as string[], added: [] as { name: string; bytes: Uint8Array }[] },
-  viewing: null as { id: string; name: string } | null,        // entrée ouverte dans l'éditeur (null = nouvelle)
+  viewing: null as { id: string; name: string } | null,
+  tab: "pwd" as "pwd" | "budget",            // onglet affiché
+  budgetId: null as string | null,           // abonnement ouvert dans l'éditeur        // entrée ouverte dans l'éditeur (null = nouvelle)
   sort: { key: "title" as SortKey, dir: 1 },
   rows: [] as EntryView[],                 // entrées affichées, dans l'ordre
   showPwd: false,
@@ -576,6 +579,7 @@ function refresh() {
   renderTree(groups);
   renderTable();
   renderPreview();
+  renderBudget();
 }
 
 // ---------- Arbre des groupes ----------
@@ -834,7 +838,7 @@ function updateToolbar() {
 $("tb-save").onclick = () => void busy($("tb-save"), save);
 $("tb-lock").onclick = () => void lock("manual");
 $("tb-new").onclick = () => openEditor(null);
-$("fab-new").onclick = () => { if (!($("tb-new") as HTMLButtonElement).disabled) openEditor(null); };
+$("fab-new").onclick = () => { if (state.tab === "budget") return openBudgetEditor(null); if (!($("tb-new") as HTMLButtonElement).disabled) openEditor(null); };
 $("tb-edit").onclick = () => state.entryId && openEditor(state.entryId);
 $("tb-del").onclick = () => state.entryId && void deleteEntry(state.entryId);
 $("tb-cuser").onclick = () => state.entryId && void copySecret(V().get(state.entryId).user, "Nom d'utilisateur");
@@ -1243,7 +1247,7 @@ async function save() {
 async function lock(reason: "manual" | "auto") {
   if (!state.vault) return;
   hideMenu();
-  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach", "dlg-file"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
+  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach", "dlg-file", "dlg-budget"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
   clearTimeout(state.syncTimer);
   state.lockedBytes = await V().save();
   // Base Drive : les modifs pas encore envoyées sont gardées (chiffrées) sur l'appareil
@@ -1297,6 +1301,10 @@ document.addEventListener("keydown", (e) => {
 
   if (ctrl && k === "s") return act(() => void busy($("tb-save"), save));
   if (ctrl && k === "l") return act(() => void lock("manual"));
+  if (state.tab === "budget") {
+    if (ctrl && k === "n") act(() => openBudgetEditor(null));
+    return;
+  }
   if (ctrl && k === "f") return act(() => { $in("search").focus(); $in("search").select(); });
   if (ctrl && k === "n") return act(() => openEditor(null));
   if (ctrl && k === "g") return act(() => openGenerator(false));
@@ -1365,3 +1373,115 @@ if (location.protocol.startsWith("http")) {
     },
   });
 }
+
+// ============================================================
+// Onglet Abonnements & crédits
+// ============================================================
+const KIND_LABEL: Record<BudgetKind, string> = { abonnement: "Abonnements", credit: "Crédits", autre: "Autres dépenses" };
+const DATE_FR = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+const DATE_FR_Y = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+const MONTH_FR = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+
+function setTab(tab: "pwd" | "budget") {
+  state.tab = tab;
+  for (const b of document.querySelectorAll<HTMLElement>("#tabs .tab")) {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+  }
+  $("scr-vault").classList.toggle("mode-budget", tab === "budget");
+  show($("budget"), tab === "budget");
+  $("fab-new").setAttribute("aria-label", tab === "budget" ? "Nouvel abonnement" : "Nouvelle entrée");
+  if (tab === "budget") { $("preview").classList.remove("open"); renderBudget(); }
+}
+for (const b of document.querySelectorAll<HTMLElement>("#tabs .tab")) b.onclick = () => setTab(b.dataset.tab as "pwd" | "budget");
+
+function budgetCard(b: BudgetItem, today: Date): HTMLElement {
+  const over = isOver(b, today);
+  const due = nextDue(b, today);
+  const per = b.freq === "annuel" ? "/ an" : "/ mois";
+  const lines: string[] = [];
+  if (over) lines.push(`Terminé (dernière échéance : ${MONTH_FR.format(new Date(b.end + "-01"))})`);
+  else if (due) {
+    const days = Math.round((due.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
+    const when = days === 0 ? "aujourd'hui" : days === 1 ? "demain" : `le ${(due.getFullYear() === today.getFullYear() ? DATE_FR : DATE_FR_Y).format(due)}`;
+    lines.push(`Prochain prélèvement ${when}${days > 1 && days <= 7 ? ` (dans ${days} jours)` : ""}`);
+  }
+  if (b.freq === "annuel") lines.push(`soit ${euros(monthly(b))} par mois`);
+  const rest = remaining(b, today);
+  if (rest && !over) lines.push(`Reste ${euros(rest.total)} (${rest.count} échéance${rest.count > 1 ? "s" : ""}, jusqu'en ${MONTH_FR.format(new Date(b.end + "-01"))})`);
+  const card = el("button", { className: `b-card${over ? " over" : ""}${due && !over && (due.getTime() - today.getTime()) < 3 * 86_400_000 ? " soon" : ""}` },
+    el("div", { className: "b-top" }, el("span", { className: "b-name" }, b.name), el("span", { className: "b-amount" }, euros(b.amount), el("small", {}, ` ${per}`))),
+    ...lines.map((l) => el("div", { className: "b-line" }, l)),
+    b.notes ? el("div", { className: "b-line muted" }, b.notes.split("\n")[0]) : null);
+  card.onclick = () => openBudgetEditor(b);
+  return card;
+}
+
+function renderBudget() {
+  if (!state.vault || state.tab !== "budget") return;
+  const today = new Date();
+  const items = V().budgetItems();
+  const total = totalMonthly(items, today);
+  $("b-total").textContent = euros(total);
+  $("b-year").textContent = items.length ? `soit ${euros(total * 12)} par an` : "";
+  show($("b-empty"), items.length === 0);
+  const sections = (Object.keys(KIND_LABEL) as BudgetKind[]).map((kind) => {
+    const list = items.filter((b) => b.kind === kind)
+      .sort((a, b) => Number(isOver(a, today)) - Number(isOver(b, today)) || monthly(b) - monthly(a) || a.name.localeCompare(b.name, "fr"));
+    if (!list.length) return null;
+    const sub = totalMonthly(list, today);
+    return el("section", { className: "b-section" },
+      el("h3", {}, KIND_LABEL[kind], el("span", { className: "b-sub" }, `${euros(sub)} / mois`)),
+      el("div", { className: "b-grid" }, ...list.map((b) => budgetCard(b, today))));
+  });
+  $("b-sections").replaceChildren(...sections.filter((x): x is HTMLElement => !!x));
+}
+
+function syncCreditFields() { for (const n of document.querySelectorAll<HTMLElement>("#form-budget .credit-only")) show(n, $<HTMLSelectElement>("b-kind").value === "credit"); }
+$("b-kind").onchange = syncCreditFields;
+
+function openBudgetEditor(b: BudgetItem | null) {
+  state.budgetId = b?.id ?? null;
+  $("bud-h").textContent = b ? "Modifier" : "Nouvel abonnement";
+  $in("b-name").value = b?.name ?? "";
+  $<HTMLSelectElement>("b-kind").value = b?.kind ?? "abonnement";
+  $in("b-amount").value = b ? String(b.amount).replace(".", ",") : "";
+  $<HTMLSelectElement>("b-freq").value = b?.freq ?? "mensuel";
+  $in("b-next").value = b?.next ?? "";
+  $in("b-end").value = b?.end ?? "";
+  $<HTMLTextAreaElement>("b-notes").value = b?.notes ?? "";
+  show($("b-del"), !!b);
+  syncCreditFields();
+  openDialog("dlg-budget", "b-name");
+}
+$("b-add").onclick = () => openBudgetEditor(null);
+
+$("form-budget").onsubmit = (ev) => {
+  ev.preventDefault();
+  const amount = Number($in("b-amount").value.replace(/\s/g, "").replace(",", "."));
+  if (!Number.isFinite(amount) || amount < 0) { toast("Montant invalide : par exemple 12,99"); $in("b-amount").focus(); return; }
+  V().saveBudgetItem({
+    name: $in("b-name").value,
+    kind: $<HTMLSelectElement>("b-kind").value as BudgetKind,
+    amount,
+    freq: $<HTMLSelectElement>("b-freq").value as BudgetFreq,
+    next: $in("b-next").value,
+    end: $in("b-end").value,
+    notes: $<HTMLTextAreaElement>("b-notes").value,
+  }, state.budgetId ?? undefined);
+  setDirty(true);
+  closeDialog("dlg-budget");
+  renderBudget();
+};
+$("b-del").onclick = async () => {
+  const id = state.budgetId;
+  if (!id) return;
+  const name = $in("b-name").value || "cet élément";
+  if (!(await ask(`Supprimer « ${name} » ? Il ira dans la corbeille.`, "Supprimer", true))) return;
+  V().removeBudgetItem(id);
+  setDirty(true);
+  closeDialog("dlg-budget");
+  refresh();
+};
+$("dlg-budget").addEventListener("closed", () => { state.budgetId = null; });

@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.5)
+## Fonctions (v3.6)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -35,6 +35,13 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Mot de passe maître complet redemandé tous les 14 jours
 - **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
 - Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Abonnements & crédits (v3.6)
+
+- Onglet « Abonnements » à côté de « Mots de passe » : un bloc par abonnement, crédit ou autre dépense récurrente
+- Pour chacun : montant, mensuel ou annuel, prochain prélèvement (facultatif), dernière échéance pour un crédit
+- En haut, le total par mois (et par an) ; par type, le sous-total ; sur chaque bloc, la prochaine date et, pour un crédit, le reste à payer
+- Rangés chiffrés dans la base (groupe « Abonnements » repéré par une donnée cachée), synchronisés par Drive, invisibles dans la liste des mots de passe
 
 ### Pièces jointes chiffrées (v3.5)
 
@@ -113,6 +120,7 @@ npm run preview    # sert dist/ pour tester la PWA
 | `src/sync.ts` | Moteur de synchro : comparaison, fusion, envoi, mode hors ligne |
 | `src/cache.ts` | Copie locale chiffrée (IndexedDB) et bases récentes |
 | `src/quick-unlock.ts` | Déverrouillage par empreinte (WebAuthn PRF + AES-GCM) |
+| `src/budget.ts` | Calculs des abonnements (coût mensuel, échéances, reste à payer) |
 | `src/totp.ts` | Codes de double authentification (TOTP) |
 | `src/qr.ts` | Lecture de QR code (caméra ou image), sur l'appareil |
 | `src/breach.ts` | Vérification des fuites (Have I Been Pwned, k-anonymat) |

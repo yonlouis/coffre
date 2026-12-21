@@ -1,6 +1,6 @@
 {
   "name": "coffre",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "type": "module",
   "description": "Gestionnaire de mots de passe personnel, compatible KeePass (.kdbx)",

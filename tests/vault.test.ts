@@ -73,6 +73,24 @@ describe("Vault", () => {
   });
 });
 
+describe("Déverrouillage rapide", () => {
+  it("rouvre la base avec l'empreinte du mot de passe, sans le mot de passe", async () => {
+    const v = Vault.create("Test", PWD);
+    v.upsert(entry("Gmail"));
+    const bytes = await v.save();
+    const hash = await v.passwordHash();
+    expect(hash).toHaveLength(32);
+    const r = await Vault.openWithHash(bytes, hash);
+    expect(r.entries()[0].title).toBe("Gmail");
+  });
+
+  it("refuse une empreinte qui ne correspond plus (mot de passe changé)", async () => {
+    const bytes = await Vault.create("Test", PWD).save();
+    const other = await Vault.create("Test", "autre").passwordHash();
+    await expect(Vault.openWithHash(bytes, other)).rejects.toBeInstanceOf(WrongPasswordError);
+  });
+});
+
 describe("Synchro", () => {
   it("fusionne sans redemander le mot de passe, modifications et suppressions comprises", async () => {
     const base = Vault.create("Test", PWD);

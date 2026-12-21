@@ -15,6 +15,10 @@ import { listBases, reachable, AuthRequired, Offline, DriveError } from "./drive
 import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
 import { recents, forget, dropCached, getCached, type CachedBase } from "./cache";
 import {
+  state as quickState, enable as quickEnable, unlock as quickUnlock, disable as quickDisable,
+  touchFullUnlock, QuickUnlockError, QUICK_MAX_DAYS,
+} from "./quick-unlock";
+import {
   $, $in, el, icon, show, toast, ask, prompt, busy,
   openDialog, closeDialog, topDialog, contextMenu, hideMenu, menuOpen, type MenuItem,
 } from "./ui/dom";
@@ -184,7 +188,7 @@ async function openDrive(fileId: string) {
   try {
     state.opening = await busy($("scr-welcome"), () => loadForOpen(fileId));
     state.store = null;
-    showUnlock(state.opening.status.state === "synced" ? null : state.opening.status.message, state.opening.cache.name, "drive");
+    showUnlock(state.opening.status.state === "synced" ? null : state.opening.status.message, state.opening.cache.name, "drive", true);
   } catch (e) {
     if (e instanceof AuthRequired) return signIn({ do: "open", fileId });
     goto("scr-welcome");
@@ -198,7 +202,7 @@ async function openLocalFile() {
   state.store = store;
   state.sync = null;
   state.opening = null;
-  showUnlock(null, store.name, "local");
+  showUnlock(null, store.name, "local", true);
 }
 
 function openNewDialog(mode: "drive" | "local") {
@@ -233,6 +237,8 @@ $("form-new").onsubmit = async (ev) => {
         openVault();
         setDirty(false);
         toast("Base créée dans Google Drive (dossier « Coffre ») ✓");
+        await refreshBioToolbar();
+        void offerBio(cache.fileId);
       } catch (e) {
         if (e instanceof AuthRequired) return signIn({ do: "create" });
         err.textContent = `Création impossible : ${driveErrorText(e)}`;
@@ -251,12 +257,15 @@ $("form-new").onsubmit = async (ev) => {
   openVault();
   setDirty(true);
   await save(); // la base existe aussitôt sur le disque
+  await refreshBioToolbar();
+  void offerBio(`local:${store.name}`);
 };
 
 // ============================================================
 // Déverrouillage (ouverture ou après verrouillage)
 // ============================================================
-function showUnlock(note: string | null, fileName?: string, source?: "drive" | "local") {
+/** `autoBio` : lancer tout de suite l'empreinte (à l'ouverture d'une base, jamais juste après un verrouillage). */
+function showUnlock(note: string | null, fileName?: string, source?: "drive" | "local", autoBio = false) {
   if (fileName) $("unlock-file").textContent = fileName;
   if (source) $("unlock-src-ic").firstElementChild!.setAttribute("href", source === "drive" ? "#i-cloud" : "#i-db");
   $("unlock-note").textContent = note ?? "";
@@ -265,34 +274,146 @@ function showUnlock(note: string | null, fileName?: string, source?: "drive" | "
   $in("unlock-pwd").type = "password";
   $("unlock-err").textContent = "";
   goto("scr-unlock");
-  $in("unlock-pwd").focus();
+  void prepareBio(autoBio);
 }
+
+/** Identifiant de la base ouverte pour l'empreinte (id Drive, ou nom du fichier local). */
+function baseKey(): string | null {
+  const id = state.sync?.fileId ?? state.opening?.cache.fileId;
+  if (id) return id;
+  return state.store ? `local:${state.store.name}` : null;
+}
+
+/** Affiche (ou non) le bouton empreinte sur l'écran de déverrouillage, et le lance si possible. */
+async function prepareBio(auto: boolean) {
+  const key = baseKey();
+  const st = key ? await quickState(key) : "unsupported";
+  show($("unlock-bio"), st === "ready");
+  show($("bio-or"), st === "ready");
+  $("bio-note").textContent = st === "expired"
+    ? `Pour ta sécurité, le mot de passe maître est redemandé tous les ${QUICK_MAX_DAYS} jours. L'empreinte refonctionnera ensuite.`
+    : "";
+  show($("bio-note"), st === "expired");
+  if (st === "ready") {
+    // Le navigateur n'accepte la demande d'empreinte que juste après un geste de l'utilisateur.
+    const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+    if (auto && ua?.isActive) void bioUnlock(); else $("unlock-bio").focus();
+  } else {
+    $in("unlock-pwd").focus();
+  }
+}
+
+async function bioUnlock() {
+  const key = baseKey();
+  if (!key) return;
+  await busy($("form-unlock"), async () => {
+    $("unlock-err").textContent = "";
+    let hash: Uint8Array | null = null;
+    try {
+      hash = await quickUnlock(key);
+      const vault = await Vault.openWithHash(await unlockBytes(), hash);
+      await finishUnlock(vault);
+    } catch (e) {
+      if (e instanceof WrongPasswordError) {
+        // Le mot de passe maître a changé (sur un autre appareil) : l'empreinte n'est plus valable
+        await quickDisable(key);
+        $("unlock-err").textContent = "Le mot de passe maître a changé : empreinte désactivée. Saisis le nouveau mot de passe.";
+        void prepareBio(false);
+      } else {
+        $("unlock-err").textContent = e instanceof QuickUnlockError ? e.message : errorText(e);
+      }
+      $in("unlock-pwd").focus();
+    } finally {
+      hash?.fill(0); // on efface l'empreinte de la mémoire
+    }
+  });
+}
+$("unlock-bio").onclick = () => void bioUnlock();
+
+const unlockBytes = async () => state.lockedBytes ?? state.opening?.bytes ?? (await state.store!.read());
+
+/** Fin commune du déverrouillage (mot de passe ou empreinte). */
+async function finishUnlock(vault: Vault, withPassword = false) {
+  state.vault = vault;
+  const resumed = !!state.lockedBytes;
+  state.lockedBytes = null;
+  $in("unlock-pwd").value = "";
+  $("unlock-err").textContent = "";
+  if (state.opening) {
+    // Base Drive tout juste ouverte : on démarre la synchro
+    const { cache, status } = state.opening;
+    state.opening = null;
+    startSync(cache, status);
+    if (status.state !== "synced") void syncNow();
+  }
+  openVault(resumed);
+  setDirty(state.dirty);
+  if (resumed && state.sync) void syncNow();
+  const key = baseKey()!;
+  if (withPassword) await touchFullUnlock(key);
+  await refreshBioToolbar();
+  if (withPassword) void offerBio(key);
+}
+
 $("form-unlock").onsubmit = (ev) => {
   ev.preventDefault();
   void busy($("form-unlock"), async () => {
     $("unlock-err").textContent = "Déchiffrement…";
     try {
-      const bytes = state.lockedBytes ?? state.opening?.bytes ?? (await state.store!.read());
-      state.vault = await Vault.open(bytes, $in("unlock-pwd").value);
-      const resumed = !!state.lockedBytes;
-      state.lockedBytes = null;
-      $in("unlock-pwd").value = "";
-      $("unlock-err").textContent = "";
-      if (state.opening) {
-        // Base Drive tout juste ouverte : on démarre la synchro
-        const { cache, status } = state.opening;
-        state.opening = null;
-        startSync(cache, status);
-        if (status.state !== "synced") void syncNow();
-      }
-      openVault(resumed);
-      setDirty(state.dirty);
-      if (resumed && state.sync) void syncNow();
+      const vault = await Vault.open(await unlockBytes(), $in("unlock-pwd").value);
+      await finishUnlock(vault, true);
     } catch (e) {
       $("unlock-err").textContent = errorText(e);
       $in("unlock-pwd").select();
     }
   });
+};
+
+// ---------- Empreinte : activation / désactivation ----------
+const askedKey = (key: string) => `coffre.bio.asked.${key}`;
+
+/** Propose l'empreinte une fois par base et par appareil, juste après une ouverture au mot de passe. */
+async function offerBio(key: string) {
+  if ((await quickState(key)) !== "off") return;
+  try { if (localStorage.getItem(askedKey(key))) return; localStorage.setItem(askedKey(key), "1"); } catch { return; }
+  if (await ask("Déverrouiller cette base avec ton empreinte digitale (ou ton visage) sur cet appareil, au lieu de taper le mot de passe maître ?", "Activer")) {
+    await enableBio(key);
+  }
+}
+
+async function enableBio(key: string) {
+  if (!state.vault) return;
+  let hash: Uint8Array | null = null;
+  try {
+    hash = await V().passwordHash();
+    await quickEnable(key, `Coffre – ${V().name}`, hash);
+    toast(`Empreinte activée ✓ — mot de passe maître redemandé tous les ${QUICK_MAX_DAYS} jours`);
+  } catch (e) {
+    toast(e instanceof QuickUnlockError ? e.message : `Activation impossible : ${(e as Error).message}`);
+  } finally {
+    hash?.fill(0);
+  }
+  await refreshBioToolbar();
+}
+
+async function refreshBioToolbar() {
+  const key = baseKey();
+  const st = key ? await quickState(key) : "unsupported";
+  show($("tb-bio"), st !== "unsupported");
+  show($("bio-dot"), st === "ready" || st === "expired");
+  $("tb-bio").title = st === "off" ? "Activer le déverrouillage par empreinte" : "Déverrouillage par empreinte activé — cliquer pour le désactiver";
+}
+
+$("tb-bio").onclick = async () => {
+  const key = baseKey();
+  if (!key || !state.vault) return;
+  const st = await quickState(key);
+  if (st === "off") return void enableBio(key);
+  if (await ask("Désactiver le déverrouillage par empreinte pour cette base sur cet appareil ? Le mot de passe maître sera de nouveau demandé.", "Désactiver", true)) {
+    await quickDisable(key);
+    await refreshBioToolbar();
+    toast("Empreinte désactivée sur cet appareil");
+  }
 };
 $("unlock-cancel").onclick = () => void closeVault();
 

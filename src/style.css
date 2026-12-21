@@ -246,3 +246,11 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .sync-btn{padding:0 8px;margin-left:2px}
   .sync-btn span{display:none}
 }
+
+/* ============ V3 : empreinte ============ */
+.bio-btn{width:100%;margin:14px 0 4px}
+.bio-btn .ic{width:22px;height:22px}
+.divider-or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:12px 0 0}
+.divider-or::before,.divider-or::after{content:"";flex:1;height:1px;background:var(--line2)}
+.tb .on-dot{position:absolute;bottom:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+@media (max-width:760px){ #tb-lock{display:grid} }

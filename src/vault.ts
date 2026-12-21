@@ -107,6 +107,30 @@ export class Vault {
     }
   }
 
+  /**
+   * Ouvre une base avec l'empreinte (SHA-256) du mot de passe maître au lieu du mot de passe.
+   * Utilisé par le déverrouillage par empreinte digitale : le mot de passe lui-même n'est jamais stocké.
+   */
+  static async openWithHash(bytes: ArrayBuffer, hash: Uint8Array): Promise<Vault> {
+    const c = new kdbxweb.Credentials(null);
+    await c.ready;
+    c.passwordHash = kdbxweb.ProtectedValue.fromBinary(hash.slice().buffer);
+    try {
+      return new Vault(await kdbxweb.Kdbx.load(bytes, c));
+    } catch (e) {
+      if (e instanceof kdbxweb.KdbxError && e.code === kdbxweb.Consts.ErrorCodes.InvalidKey) throw new WrongPasswordError();
+      throw e;
+    }
+  }
+
+  /** Empreinte SHA-256 du mot de passe maître (copie : à effacer après usage). */
+  async passwordHash(): Promise<Uint8Array> {
+    await this.db.credentials.ready;
+    const h = this.db.credentials.passwordHash;
+    if (!h) throw new Error("Base sans mot de passe");
+    return h.getBinary();
+  }
+
   get name(): string { return this.db.meta.name || "Base"; }
 
   /** Réglages Argon2 lus dans le fichier. */

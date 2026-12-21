@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v2.0)
+## Fonctions (v3.0)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -27,7 +27,13 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Accès Drive minimal (`drive.file`) : Coffre ne voit que ses propres fichiers
 - Connexion Google par simple redirection : aucun script Google chargé dans l'appli, jeton gardé en mémoire uniquement (1 h)
 
-**Prévu** : déverrouillage par empreinte (V3).
+### Déverrouillage par empreinte (v3)
+
+- Empreinte digitale, visage ou code du téléphone, via une passkey propre à Coffre (WebAuthn + extension PRF)
+- Proposé après la création ou l'ouverture d'une base ; activable/désactivable avec le bouton 👆 de la barre d'outils
+- Stocké sur l'appareil : uniquement l'empreinte SHA-256 du mot de passe maître, **chiffrée** (AES-256-GCM) avec une clé que seul le capteur biométrique peut régénérer. Jamais le mot de passe lui-même.
+- Mot de passe maître complet redemandé tous les 14 jours
+- Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows : Windows Hello à jour (février 2026 ou plus récent).
 
 ## Mise en ligne sur GitHub Pages (une seule fois)
 
@@ -77,6 +83,7 @@ npm run preview    # sert dist/ pour tester la PWA
 | `src/drive.ts` | Client minimal de l'API Google Drive v3 |
 | `src/sync.ts` | Moteur de synchro : comparaison, fusion, envoi, mode hors ligne |
 | `src/cache.ts` | Copie locale chiffrée (IndexedDB) et bases récentes |
+| `src/quick-unlock.ts` | Déverrouillage par empreinte (WebAuthn PRF + AES-GCM) |
 | `src/config.ts` | Identifiant client Google (public) et portée Drive |
 | `src/clipboard.ts` | Copie et effacement automatique |
 | `src/ui/dom.ts` | Utilitaires d'interface (jamais de `innerHTML` avec des données) |

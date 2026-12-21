@@ -38,6 +38,7 @@
   <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 8.5A5 5 0 0 0 7 18h10M20.5 16.5A4.5 4.5 0 0 0 18 9a6 6 0 0 0-7.6-4.7"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+  <symbol id="i-finger" viewBox="0 0 24 24"><path d="M12 11v3a8 8 0 0 1-1.5 4.7"/><path d="M8.5 7.5A4 4 0 0 1 16 10v2a12 12 0 0 1-.7 4"/><path d="M5.5 15.5A10 10 0 0 0 8 10a4 4 0 0 1 .2-1.3"/><path d="M4.5 9.5A8 8 0 0 1 19.6 8"/><path d="M19.5 12.5v.5a16 16 0 0 1-1 5.5"/><path d="M14 20.5a12 12 0 0 0 1-2"/><path d="M6.5 19a12 12 0 0 0 2-3"/></symbol>
   <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></symbol>
 </svg>
 
@@ -82,6 +83,9 @@
     <h2>Déverrouiller la base</h2>
     <div class="unlock-file"><svg class="ic" id="unlock-src-ic"><use href="#i-db"/></svg><span id="unlock-file"></span></div>
     <p class="muted small hidden" id="unlock-note"></p>
+    <button type="button" class="btn big primary bio-btn hidden" id="unlock-bio"><svg class="ic"><use href="#i-finger"/></svg>Déverrouiller avec l'empreinte</button>
+    <p class="muted small hidden" id="bio-note"></p>
+    <div class="divider-or hidden" id="bio-or">ou</div>
     <label for="unlock-pwd">Mot de passe maître</label>
     <div class="input-group">
       <input type="password" id="unlock-pwd" autocomplete="current-password">
@@ -103,6 +107,7 @@
       <button class="tb" id="tb-open" title="Fermer et revenir à l'accueil"><svg class="ic"><use href="#i-open"/></svg></button>
       <button class="tb" id="tb-save" title="Enregistrer (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><i class="dot hidden" id="dirty-dot"></i></button>
       <button class="tb" id="tb-lock" title="Verrouiller (Ctrl+L)"><svg class="ic"><use href="#i-lock"/></svg></button>
+      <button class="tb hidden" id="tb-bio" title="Déverrouillage par empreinte"><svg class="ic"><use href="#i-finger"/></svg><i class="on-dot hidden" id="bio-dot"></i></button>
     </div>
     <div class="tb-group">
       <button class="tb" id="tb-new" title="Nouvelle entrée (Ctrl+N)"><svg class="ic"><use href="#i-plus"/></svg></button>

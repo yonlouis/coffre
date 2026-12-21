@@ -1,25 +1,17 @@
-/* ============ Thème : clair par défaut, sombre selon le système ============ */
+/* ============ Thème « direction C » : craie, encre noire, touches de rose ============ */
 :root{
-  --bg:#f3f4f6; --surface:#ffffff; --surface2:#f7f8fa; --line:#d9dce3; --line2:#e8eaef;
-  --text:#1d2129; --muted:#6b7280; --accent:#3f6fe0; --accent-ink:#fff;
-  --sel:#dbe6ff; --sel-ink:#10204a; --hover:#eef1f7; --zebra:#fafbfc;
-  --ok:#2e9e62; --warn:#c98a12; --bad:#d64545;
-  --tb:#ffffff; --shadow:0 10px 40px rgba(20,25,40,.18);
+  --bg:#fffafc; --surface:#ffffff; --surface2:#fff4f8; --line:#141414; --line2:#ecd5dd;
+  --text:#141414; --muted:#5f5560; --accent:#141414; --accent-ink:#ffffff;
+  --pink:#f4a3c1; --pink-soft:#fde4ee; --pink-ink:#c2185b;
+  --sel:#141414; --sel-ink:#ffffff; --hover:#fdeef4; --zebra:#ffffff;
+  --ok:#1f8a55; --warn:#b26b00; --bad:#c62828;
+  --tb:#fffafc; --shadow:0 12px 40px rgba(20,20,20,.16);
+  --title:"Rubik Mono One",system-ui,sans-serif;
   color-scheme:light;
-}
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#16181d; --surface:#1e2128; --surface2:#23272f; --line:#323743; --line2:#2a2e37;
-    --text:#e6e8ee; --muted:#959cab; --accent:#6f95ff; --accent-ink:#0b1020;
-    --sel:#2c3f6e; --sel-ink:#eef2ff; --hover:#262a33; --zebra:#20232a;
-    --ok:#4cc38a; --warn:#f0b354; --bad:#ef6b6b;
-    --tb:#1b1e24; --shadow:0 10px 40px rgba(0,0,0,.5);
-    color-scheme:dark;
-  }
 }
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
-  font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif}
+  font:14px/1.45 "Space Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
 .hidden{display:none!important}
 .sprite{display:none}
@@ -258,3 +250,145 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;color:var(--text)}
 .choice:hover{border-color:var(--accent);background:var(--hover)}
 .choice>.ic{width:28px;height:28px;color:var(--accent);margin-top:2px}
+
+/* =====================================================================
+   Direction C — couche de style (polices, craie, cartes mobiles)
+   ===================================================================== */
+.chalk-defs{position:absolute;width:0;height:0}
+h1,h2,.dlg-head h2,.pv-title,.logo{font-family:var(--title);font-weight:400;letter-spacing:.5px;word-spacing:-.3em}
+
+/* Boutons et champs : contours d'encre, ombre rose sur l'action principale */
+.btn{border:2px solid var(--line);border-radius:12px;font-weight:600}
+.btn.primary{box-shadow:3px 3px 0 var(--pink)}
+.btn.primary:hover{filter:none;background:#2a2a2a}
+.btn.ghost{border-color:transparent;box-shadow:none}
+.btn.big{border-radius:14px}
+.btn.primary.big{box-shadow:4px 4px 0 var(--pink)}
+input[type=text],input[type=password],input[type=url],input[type=search],select,textarea{border:2px solid var(--line);border-radius:12px;min-height:40px;padding:8px 12px}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px var(--pink-soft)}
+.input-group input{border-radius:12px 0 0 12px}
+.input-group .btn{border-left:0;box-shadow:none;background:var(--pink-soft)}
+.input-group .btn:last-child{border-radius:0 12px 12px 0}
+:focus-visible{outline:3px solid var(--pink-ink);outline-offset:2px}
+.meter{background:var(--line2)}
+
+/* Cadre à la craie (accueil, déverrouillage) */
+.center-screen{position:relative;min-height:100%;overflow:hidden}
+.chalk-frame{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.chalk-frame path,.chalk-frame line{vector-effect:non-scaling-stroke}
+.dust{position:absolute;width:150px;height:110px;border-radius:50%;background:var(--pink);opacity:.45;filter:blur(18px);pointer-events:none}
+.doodle{position:absolute;pointer-events:none;filter:url(#chalk)}
+.welcome,.unlock{position:relative}
+.welcome h1{font-size:clamp(34px,11vw,52px);line-height:1.05;margin:0}
+.underline{display:block;margin:6px auto 0;width:min(190px,60%);height:14px;filter:url(#chalk)}
+.welcome .muted:first-of-type{margin-top:16px}
+.recent-list li{border:2px dashed var(--line);border-radius:14px}
+.recent-list li:hover{background:#fff;border-style:solid}
+.recent-list .ic{color:var(--pink-ink)}
+.welcome-actions .btn.big{min-width:250px}
+.local-zone summary{color:var(--muted)}
+
+.unlock{background:transparent;border:0;box-shadow:none;padding:0 6px;max-width:400px}
+.unlock h2{font-size:clamp(22px,7vw,28px);text-align:center;margin:8px 0 10px}
+.unlock-lock{display:block;margin:0 auto 6px;width:92px;height:92px;filter:url(#chalk)}
+.unlock-file{justify-content:center;background:transparent;font-weight:500}
+.unlock-file .ic{color:var(--pink-ink)}
+#unlock-note,#bio-note{text-align:center}
+.bio-btn{margin:18px 0 6px}
+.divider-or{font-family:var(--title);font-size:11px;letter-spacing:1px}
+.divider-or::before,.divider-or::after{height:0;border-top:2px dashed var(--line2);background:none}
+
+/* Barre d'outils et panneaux du coffre */
+.toolbar{position:relative;border-bottom:0;padding:8px 12px;gap:6px}
+.toolbar::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;border-top:3px solid var(--line);filter:url(#chalk);pointer-events:none}
+.logo{font-size:20px;margin:0 10px 0 4px;white-space:nowrap}
+.tb-group{border-right:1.5px dashed var(--line2)}
+.tb{border-radius:10px}
+.sync-btn{border:1.5px solid var(--line);background:#fff;color:var(--text)}
+.search{border:2px solid var(--line);border-radius:12px;background:#fff}
+.search input[type=search]{border:0;min-height:0;padding:7px 0;box-shadow:none}
+.tree{border-right:0;background:var(--bg)}
+@media (min-width:761px){.tree{position:relative}}
+.tree::after{content:"";position:absolute;top:10px;bottom:10px;right:0;border-left:3px solid var(--line);filter:url(#chalk);pointer-events:none}
+.pane-head{border-bottom:0;font-family:var(--title);font-weight:400;font-size:12px;letter-spacing:.5px;color:var(--pink-ink);text-transform:none;padding-top:14px}
+.tree-item{border:2px solid transparent;border-radius:10px;margin:1px 4px}
+.tree-item .ic{color:var(--pink-ink)}
+.tree-item.active{background:var(--pink-soft);color:var(--text);border-color:var(--line);font-weight:600}
+.tree-item.active .count{color:var(--text)}
+.main{background:var(--bg)}
+.crumb{border-bottom:0;padding:10px 18px 6px}
+.table-wrap{padding:0 18px}
+.entries{border:2px solid var(--line);border-radius:12px;overflow:clip;background:#fff}
+.entries th{background:var(--pink-soft);border-bottom:2px solid var(--line);border-right:0;color:var(--text)}
+.entries th[data-sort]:hover{background:#fbd3e2}
+.entries td{border-bottom:1.5px dashed var(--line2)}
+.entries tbody tr:hover{background:var(--hover)}
+.entries tbody tr.active{background:var(--sel);color:var(--sel-ink)}
+.entries tbody tr.active .muted{color:#f4c6d6;opacity:1}
+.entries .sub,.entries .c-act{display:none}
+.avatar{background:#fff;color:var(--text);border:2px solid var(--line);font-family:var(--title);font-weight:400}
+.avatar.pink{background:var(--pink-soft)}
+.entries .t-cell .avatar{border-width:1.5px;font-size:10px}
+.preview{border-top:0;background:var(--bg);padding:0 18px 18px}
+.preview-body,.preview-empty{border:2px dashed var(--line);border-radius:14px;background:#fff;margin-top:14px}
+.preview-empty{padding:18px}
+.pv-title{font-size:18px}
+.pv-grid a{color:var(--pink-ink)}
+.empty{font-family:var(--title);font-size:12px;letter-spacing:.5px;color:var(--muted)}
+
+/* Dialogues, menus, toasts */
+.modal{background:rgba(20,20,20,.35)}
+.dialog{border:2.5px solid var(--line);border-radius:18px}
+.dlg-head h2{font-size:15px}
+.dlg-foot{background:var(--surface2);border-top:1.5px dashed var(--line2);border-radius:0 0 16px 16px}
+fieldset.checks{border:1.5px dashed var(--line2);border-radius:12px}
+.choice{border:2px solid var(--line);border-radius:14px}
+.choice>.ic{color:var(--pink-ink)}
+.pick-list li{border:2px solid var(--line);border-radius:12px}
+.pick-list .ic{color:var(--pink-ink)}
+.ctx{border:2px solid var(--line);border-radius:12px}
+.toast{background:#141414;color:#fff;border-radius:12px;box-shadow:4px 4px 0 var(--pink)}
+.banner{background:#141414;color:#fff}
+.banner .btn.primary{background:var(--pink);color:#141414;border-color:#141414;box-shadow:none}
+
+/* Bouton « + » flottant (téléphone) */
+.fab{display:none}
+
+/* ============ Téléphone : liste en cartes, bouton + flottant ============ */
+@media (max-width:760px){
+  .logo{font-size:15px;margin-right:4px}
+  .tree::after{display:none}
+  .tree{background:var(--bg)}
+  .table-wrap{padding:0 14px 90px}
+  .crumb{padding:10px 16px 4px}
+  .entries{border:0;background:transparent;border-radius:0;overflow:visible}
+  .entries thead{display:none}
+  .entries,.entries tbody{display:block}
+  .entries tbody tr{display:flex;align-items:center;gap:6px;margin:0 0 8px;padding:8px 4px 8px 10px;
+    background:#fff!important;color:var(--text)!important;border:2px solid var(--line);border-radius:14px}
+  .entries tbody tr.active{box-shadow:3px 3px 0 var(--pink)}
+  .entries td{border:0;padding:0}
+  .entries td:not(:first-child):not(.c-act){display:none}
+  .entries td:first-child{flex:1;min-width:0}
+  .entries .t-cell{gap:12px}
+  .entries .t-cell .avatar{width:38px;height:38px;border-radius:10px;font-size:14px;border-width:2px}
+  .entries .t-text{display:flex;flex-direction:column;min-width:0}
+  .entries .t-text>span:first-child{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis}
+  .entries .sub{display:block;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+  .entries .grp{display:none}
+  .entries .c-act{display:block}
+  .entries .c-act .btn{min-width:44px;min-height:44px}
+  .preview{padding:0}
+  .preview-body{border:0;border-radius:0;margin:0}
+  .fab{display:grid;place-items:center;position:fixed;right:20px;bottom:24px;z-index:12;width:60px;height:60px;border-radius:50%;
+    background:#141414;color:#fff;border:2px solid #141414;box-shadow:4px 4px 0 var(--pink);cursor:pointer}
+  .fab .ic{width:26px;height:26px;stroke-width:2.6}
+  .tb .dot{top:4px;right:4px}
+}
+.dust.tl{top:-40px;left:-40px}
+.dust.br{bottom:-40px;right:-40px}
+.doodle.key{top:7%;left:9%}
+.doodle.lock{bottom:6%;right:9%}
+/* Finitions */
+@media (min-width:761px){ .preview{height:auto;max-height:46vh;min-height:150px} }
+@media (max-width:760px){ #tb-new{display:none} }

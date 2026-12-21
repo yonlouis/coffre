@@ -1,7 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#5a7cf0"/>
-  <path d="M176 232v-44a80 80 0 0 1 160 0v44" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round"/>
-  <rect x="136" y="224" width="240" height="184" rx="36" fill="#fff"/>
-  <circle cx="256" cy="300" r="26" fill="#5a7cf0"/>
-  <rect x="244" y="310" width="24" height="56" rx="12" fill="#5a7cf0"/>
+  <defs>
+    <filter id="c" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="3" seed="21" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="6" result="r"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.1 1.75" result="g"/>
+      <feComposite in="r" in2="g" operator="in"/>
+    </filter>
+    <filter id="d" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
+    <clipPath id="k"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#fffafc"/>
+  <g clip-path="url(#k)">
+    <ellipse cx="400" cy="420" rx="110" ry="80" fill="#f4a3c1" opacity=".55" filter="url(#d)"/>
+    <ellipse cx="96" cy="90" rx="90" ry="60" fill="#f4a3c1" opacity=".45" filter="url(#d)"/>
+  </g>
+  <g filter="url(#c)" fill="none" stroke="#141414" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="26" y="26" width="460" height="460" rx="96" stroke-width="16"/>
+    <path d="M178 236v-54a78 78 0 0 1 156 0v54" stroke-width="30"/>
+    <rect x="132" y="228" width="248" height="190" rx="38" fill="#fde4ee" stroke-width="26"/>
+    <circle cx="256" cy="304" r="26" fill="#141414" stroke="none"/>
+    <path d="M256 320v48" stroke-width="24"/>
+  </g>
 </svg>

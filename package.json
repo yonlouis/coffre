@@ -1,6 +1,6 @@
 {
   "name": "coffre",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "description": "Gestionnaire de mots de passe personnel, compatible KeePass (.kdbx)",
@@ -12,6 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/rubik-mono-one": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "hash-wasm": "4.13.0",
     "kdbxweb": "2.1.1"
   },

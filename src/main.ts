@@ -4,6 +4,12 @@
  * La logique métier est dans vault.ts (base), sync.ts (Google Drive),
  * generator.ts et storage.ts (fichiers locaux).
  */
+// Polices embarquées dans l'appli (aucun chargement depuis Google : la CSP l'interdit)
+import "@fontsource/rubik-mono-one/400.css";
+import "@fontsource/space-grotesk/400.css";
+import "@fontsource/space-grotesk/500.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
 import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView } from "./vault";
@@ -82,9 +88,8 @@ const fmtDate = (d?: Date) =>
   d ? d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
 const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 function avatar(title: string) {
-  const a = el("div", { className: "avatar" }, (title.trim()[0] ?? "?").toUpperCase());
-  a.style.background = `hsl(${hue(title)} 55% 48%)`;
-  return a;
+  // Direction C : initiale à l'encre sur fond blanc ou rose (alterné selon le titre)
+  return el("div", { className: hue(title) % 2 ? "avatar pink" : "avatar" }, (title.trim()[0] ?? "?").toUpperCase());
 }
 function welcomeError(msg: string) { $("welcome-err").textContent = msg; }
 const driveErrorText = (e: unknown) =>
@@ -683,13 +688,14 @@ function renderTable() {
   $("rows").replaceChildren(...list.map((e) => {
     const tr = el("tr", { draggable: !mobile() },
       el("td", {}, el("span", { className: "t-cell" }, avatar(e.title || "?"),
-        el("span", {}, e.title || "(sans titre)"),
+        el("span", { className: "t-text" }, el("span", {}, e.title || "(sans titre)"), el("span", { className: "sub" }, e.user || "—")),
         query && e.groupName ? el("span", { className: "grp muted" }, `· ${e.groupId === V().rootId ? "racine" : e.groupName}`) : null)),
       el("td", {}, e.user),
       el("td", { className: "c-pwd mono" }, e.hasPassword ? "••••••" : ""),
       el("td", { className: "c-url" }, e.url),
       el("td", { className: "c-notes muted" }, e.notes.split("\n")[0]),
-      el("td", { className: "c-mod muted" }, e.modified ? e.modified.toLocaleDateString("fr-FR") : ""));
+      el("td", { className: "c-mod muted" }, e.modified ? e.modified.toLocaleDateString("fr-FR") : ""),
+      el("td", { className: "c-act" }, copyBtn(e)));
     tr.dataset.id = e.id;
     if (e.id === state.entryId) tr.classList.add("active");
     tr.onclick = () => selectEntry(e.id, true);
@@ -718,6 +724,15 @@ function renderTable() {
     : group?.isBin ? "La corbeille est vide."
     : "Aucune entrée dans ce groupe. Clique sur + pour en ajouter une.";
   updateToolbar();
+}
+
+/** Bouton « copier le mot de passe » des cartes (téléphone). */
+function copyBtn(e: EntryView) {
+  const b = el("button", { className: "btn icon ghost", title: "Copier le mot de passe", ariaLabel: `Copier le mot de passe de ${e.title || "l'entrée"}` }, icon("key"));
+  b.disabled = !e.hasPassword;
+  b.onclick = (ev) => { ev.stopPropagation(); void copySecret(V().password(e.id), "Mot de passe"); };
+  b.ondblclick = (ev) => ev.stopPropagation();
+  return b;
 }
 
 function breadcrumb(groupId: string): string {
@@ -802,6 +817,7 @@ function updateToolbar() {
 $("tb-save").onclick = () => void busy($("tb-save"), save);
 $("tb-lock").onclick = () => void lock("manual");
 $("tb-new").onclick = () => openEditor(null);
+$("fab-new").onclick = () => { if (!($("tb-new") as HTMLButtonElement).disabled) openEditor(null); };
 $("tb-edit").onclick = () => state.entryId && openEditor(state.entryId);
 $("tb-del").onclick = () => state.entryId && void deleteEntry(state.entryId);
 $("tb-cuser").onclick = () => state.entryId && void copySecret(V().get(state.entryId).user, "Nom d'utilisateur");

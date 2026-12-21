@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1b1e24">
+  <meta name="theme-color" content="#fffafc">
   <meta name="referrer" content="no-referrer">
   <title>Coffre</title>
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -44,6 +44,16 @@
   <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></symbol>
 </svg>
 
+<!-- Filtre « craie » : trait granuleux et légèrement irrégulier -->
+<svg class="chalk-defs" aria-hidden="true">
+  <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="3" seed="21" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="3" result="r"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.5 1.95" result="g"/>
+    <feComposite in="r" in2="g" operator="in"/>
+  </filter>
+</svg>
+
 <div class="banner hidden" id="update-banner">
   <span>Nouvelle version de Coffre disponible.</span>
   <button class="btn small primary" id="btn-update">Mettre à jour</button>
@@ -51,9 +61,17 @@
 
 <!-- ======================= ACCUEIL ======================= -->
 <section id="scr-welcome" class="center-screen">
+  <svg class="chalk-frame" aria-hidden="true">
+    <rect x="3%" y="2%" width="94%" height="96%" rx="10" fill="none" stroke="#141414" stroke-width="3" filter="url(#chalk)"/>
+    <rect x="5%" y="3.4%" width="90%" height="93.2%" rx="8" fill="none" stroke="#141414" stroke-width="1.5" opacity=".5" filter="url(#chalk)"/>
+  </svg>
+  <span class="dust tl"></span>
+  <span class="dust br"></span>
+  <svg class="doodle key" width="54" height="26" viewBox="0 0 54 26" aria-hidden="true" fill="none" stroke="#141414" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="13" r="8"/><path d="M19 13h30M43 13v7M36 13v5"/></svg>
+  <svg class="doodle lock" width="40" height="44" viewBox="0 0 40 44" aria-hidden="true" fill="none" stroke="#141414" stroke-width="2.6" stroke-linecap="round"><path d="M11 18v-6a9 9 0 0 1 18 0v6"/><rect x="5" y="18" width="30" height="22" rx="5"/></svg>
   <div class="welcome">
-    <img src="./icons/icon.svg" alt="" class="welcome-logo">
-    <h1>Bienvenue dans Coffre</h1>
+    <h1>Coffre</h1>
+    <svg class="underline" viewBox="0 0 190 14" preserveAspectRatio="none" aria-hidden="true"><path d="M4 8c40 -5 100 -7 182 -1" fill="none" stroke="#e48aab" stroke-width="6" stroke-linecap="round"/></svg>
     <p class="muted">Gestionnaire de mots de passe compatible KeePass (.kdbx).<br>Le déchiffrement se fait sur ton appareil, rien n'est envoyé en clair.</p>
 
     <div class="err" id="welcome-err" role="alert"></div>
@@ -82,8 +100,15 @@
 
 <!-- ======================= DÉVERROUILLAGE ======================= -->
 <section id="scr-unlock" class="center-screen hidden">
+  <svg class="chalk-frame" aria-hidden="true">
+    <rect x="3%" y="2%" width="94%" height="96%" rx="10" fill="none" stroke="#141414" stroke-width="3" filter="url(#chalk)"/>
+    <rect x="5%" y="3.4%" width="90%" height="93.2%" rx="8" fill="none" stroke="#141414" stroke-width="1.5" opacity=".5" filter="url(#chalk)"/>
+  </svg>
+  <span class="dust tl"></span>
+  <span class="dust br"></span>
   <form class="unlock" id="form-unlock">
-    <h2>Déverrouiller la base</h2>
+    <svg class="unlock-lock" viewBox="0 0 92 92" aria-hidden="true" fill="none" stroke="#141414" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 42v-14a24 24 0 0 1 48 0v14"/><rect x="10" y="40" width="72" height="48" rx="12" fill="#fffafc"/><circle cx="46" cy="60" r="7"/><path d="M46 67v10"/></svg>
+    <h2>Bon retour !</h2>
     <div class="unlock-file"><svg class="ic" id="unlock-src-ic"><use href="#i-db"/></svg><span id="unlock-file"></span></div>
     <p class="muted small hidden" id="unlock-note"></p>
     <button type="button" class="btn big primary bio-btn hidden" id="unlock-bio"><svg class="ic"><use href="#i-finger"/></svg><span id="unlock-bio-label">Déverrouiller avec l'empreinte</span></button>
@@ -106,6 +131,7 @@
 <section id="scr-vault" class="app hidden">
   <header class="toolbar">
     <button class="tb mobile-only" id="tb-groups" title="Groupes"><svg class="ic"><use href="#i-menu"/></svg></button>
+    <span class="logo">Coffre</span>
     <div class="tb-group">
       <button class="tb" id="tb-open" title="Fermer et revenir à l'accueil"><svg class="ic"><use href="#i-open"/></svg></button>
       <button class="tb" id="tb-save" title="Enregistrer (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><i class="dot hidden" id="dirty-dot"></i></button>
@@ -156,6 +182,7 @@
             <th data-sort="url" class="c-url">URL</th>
             <th data-sort="notes" class="c-notes">Notes</th>
             <th data-sort="modified" class="c-mod">Modifié</th>
+            <th class="c-act"><span class="hidden">Copier</span></th>
           </tr></thead>
           <tbody id="rows"></tbody>
         </table>
@@ -190,6 +217,7 @@
       </section>
     </main>
   </div>
+  <button class="fab" id="fab-new" aria-label="Nouvelle entrée"><svg class="ic"><use href="#i-plus"/></svg></button>
 </section>
 
 <!-- ======================= ÉDITEUR D'ENTRÉE ======================= -->

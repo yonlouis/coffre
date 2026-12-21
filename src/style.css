@@ -392,3 +392,16 @@ fieldset.checks{border:1.5px dashed var(--line2);border-radius:12px}
 /* Finitions */
 @media (min-width:761px){ .preview{height:auto;max-height:46vh;min-height:150px} }
 @media (max-width:760px){ #tb-new{display:none} }
+
+/* ============ Vérification des fuites ============ */
+.br-status{font-weight:600;margin:12px 0 8px}
+.br-status.ok{color:var(--ok)}
+.br-status.bad{color:var(--bad)}
+.breach-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.breach-list li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:#fff}
+.breach-list li.leak{border-color:var(--bad);box-shadow:3px 3px 0 var(--pink)}
+.breach-list .b-txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.breach-list .b-txt b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.breach-list .b-count{font-size:12.5px;color:var(--bad)}
+.breach-list .ic{color:var(--bad)}
+@media (max-width:760px){ #tb-breach{display:grid} }

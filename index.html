@@ -41,6 +41,8 @@
   <symbol id="i-finger" viewBox="0 0 24 24"><path d="M12 11v3a8 8 0 0 1-1.5 4.7"/><path d="M8.5 7.5A4 4 0 0 1 16 10v2a12 12 0 0 1-.7 4"/><path d="M5.5 15.5A10 10 0 0 0 8 10a4 4 0 0 1 .2-1.3"/><path d="M4.5 9.5A8 8 0 0 1 19.6 8"/><path d="M19.5 12.5v.5a16 16 0 0 1-1 5.5"/><path d="M14 20.5a12 12 0 0 0 1-2"/><path d="M6.5 19a12 12 0 0 0 2-3"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/></symbol>
   <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></symbol>
 </svg>
 
@@ -150,6 +152,7 @@
     </div>
     <div class="tb-group">
       <button class="tb" id="tb-gen" title="Générateur de mots de passe (Ctrl+G)"><svg class="ic"><use href="#i-dice"/></svg></button>
+      <button class="tb" id="tb-breach" title="Vérifier les fuites"><svg class="ic"><use href="#i-shield"/></svg></button>
     </div>
     <button class="sync-btn hidden" id="tb-sync" title="Synchroniser avec Google Drive">
       <svg class="ic"><use href="#i-cloud"/></svg><span id="sync-text"></span>
@@ -309,6 +312,24 @@
       <button type="submit" class="btn primary">Créer</button>
     </footer>
   </form>
+</div>
+
+<!-- ======================= VÉRIFICATION DES FUITES ======================= -->
+<div class="modal hidden" id="dlg-breach" role="dialog" aria-modal="true" aria-labelledby="breach-h">
+  <div class="dialog wide">
+    <header class="dlg-head"><h2 id="breach-h">Vérifier les fuites</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body">
+      <p id="br-intro">Coffre compare tes mots de passe aux milliards de mots de passe déjà apparus dans des piratages connus (service <b>Have I Been Pwned</b>).<br>
+      <span class="muted small">Tes mots de passe ne quittent jamais l'appareil : pour chacun, seuls les 5 premiers caractères de son empreinte chiffrée sont envoyés, et la comparaison se fait ici.</span></p>
+      <div class="meter hidden" id="br-meter"><i id="br-bar"></i></div>
+      <p class="br-status" id="br-status" role="status"></p>
+      <ul class="breach-list" id="br-list"></ul>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn" data-close>Fermer</button>
+      <button type="button" class="btn primary" id="br-run"><svg class="ic"><use href="#i-shield"/></svg>Lancer la vérification</button>
+    </footer>
+  </div>
 </div>
 
 <!-- ======================= CHOIX D'UNE BASE DANS DRIVE ======================= -->

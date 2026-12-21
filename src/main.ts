@@ -19,6 +19,7 @@ import { copySecret, clear as clearClipboard, clipboardPending } from "./clipboa
 import { googleConfigured, accessToken, signIn, consumeRedirect, rememberedAccount, rememberAccount, type AuthIntent } from "./google-auth";
 import { listBases, reachable, accountEmail, AuthRequired, Offline, DriveError } from "./drive";
 import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
+import { checkPasswords, BreachOffline } from "./breach";
 import { recents, forget, dropCached, getCached, type CachedBase } from "./cache";
 import {
   info as quickInfo, support as quickSupport, enableDevice, enablePhone, unlock as quickUnlock,
@@ -824,6 +825,7 @@ $("tb-cuser").onclick = () => state.entryId && void copySecret(V().get(state.ent
 $("tb-cpwd").onclick = () => state.entryId && void copySecret(V().password(state.entryId), "Mot de passe");
 $("tb-url").onclick = () => state.entryId && openUrl(state.entryId);
 $("tb-gen").onclick = () => openGenerator(false);
+$("tb-breach").onclick = () => openBreach();
 $in("search").oninput = () => { state.entryId = null; refresh(); };
 
 // ---------- Tiroir des groupes (mobile) ----------
@@ -898,6 +900,69 @@ $("form-entry").onsubmit = (ev) => {
   refresh();
 };
 $("dlg-entry").addEventListener("closed", () => { $in("e-pwd").value = ""; state.editingId = null; });
+
+// ---------- Vérification des fuites (à la demande uniquement) ----------
+function openBreach() {
+  $("br-status").textContent = "";
+  $("br-status").className = "br-status";
+  $("br-list").replaceChildren();
+  show($("br-meter"), false);
+  show($("br-intro"));
+  $("br-run").lastChild!.textContent = "Lancer la vérification";
+  openDialog("dlg-breach", "br-run");
+}
+
+$("br-run").onclick = () => void busy($("dlg-breach"), async () => {
+  if (!state.vault) return;
+  const entries = V().entries(); // toute la base, sans la corbeille
+  const status = $("br-status"), list = $("br-list"), bar = $("br-bar");
+  list.replaceChildren();
+  status.className = "br-status";
+  if (!entries.some((e) => e.hasPassword)) { status.textContent = "Aucun mot de passe à vérifier pour l'instant."; return; }
+  show($("br-meter"));
+  bar.className = "solide";
+  bar.style.width = "0%";
+  status.textContent = "Vérification en cours…";
+  try {
+    const r = await checkPasswords(
+      entries.map((e) => ({ id: e.id, password: V().password(e.id) })),
+      (done, total) => { bar.style.width = `${total ? Math.round((done / total) * 100) : 100}%`; },
+    );
+    if (!state.vault) return;
+    show($("br-intro"), false);
+    $("br-run").lastChild!.textContent = "Relancer";
+    if (!r.hits.size) {
+      status.className = "br-status ok";
+      status.textContent = `✓ Aucun de tes ${r.checked} mots de passe n'apparaît dans les fuites connues.`;
+      return;
+    }
+    status.className = "br-status bad";
+    status.textContent = `${r.hits.size} mot${r.hits.size > 1 ? "s" : ""} de passe sur ${r.checked} ${r.hits.size > 1 ? "apparaissent" : "apparaît"} dans des fuites connues : change-les.`;
+    const fmt = new Intl.NumberFormat("fr-FR");
+    for (const [id, count] of [...r.hits.entries()].sort((a, b) => b[1] - a[1])) {
+      const e = V().get(id);
+      const change = el("button", { className: "btn small primary" }, "Changer");
+      change.onclick = () => {
+        closeDialog("dlg-breach");
+        selectEntry(id, false);
+        openEditor(id);
+        openGenerator(true); // nouveau mot de passe proposé tout de suite
+      };
+      list.append(el("li", { className: "leak" }, icon("alert"),
+        el("span", { className: "b-txt" },
+          el("b", {}, e.title || "(sans titre)"),
+          el("span", { className: "b-count" }, `${e.user ? e.user + " · " : ""}vu ${fmt.format(count)} fois dans des fuites`)),
+        change));
+    }
+  } catch (e) {
+    status.className = "br-status bad";
+    status.textContent = e instanceof BreachOffline
+      ? "Pas de connexion Internet : la vérification a besoin du réseau."
+      : (e as Error).message;
+  } finally {
+    show($("br-meter"), false);
+  }
+});
 
 // ---------- Générateur ----------
 const GEN_KEYS = ["upper", "lower", "digits", "symbols", "noAmbiguous"] as const;

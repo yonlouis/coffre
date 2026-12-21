@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.1)
+## Fonctions (v3.3)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -35,6 +35,13 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Mot de passe maître complet redemandé tous les 14 jours
 - **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
 - Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Vérification des fuites (v3.3)
+
+- Bouton 🛡 de la barre d'outils : compare tes mots de passe à ceux apparus dans des piratages connus (Have I Been Pwned, Pwned Passwords)
+- **Ton mot de passe ne quitte jamais l'appareil** : seuls les 5 premiers caractères de son empreinte SHA-1 sont envoyés, avec remplissage aléatoire de la réponse ; la comparaison se fait localement
+- Lancée uniquement à la demande, jamais automatiquement
+- Pour chaque entrée touchée : « Changer » ouvre l'éditeur avec le générateur
 
 ### Hors ligne
 
@@ -92,6 +99,7 @@ npm run preview    # sert dist/ pour tester la PWA
 | `src/sync.ts` | Moteur de synchro : comparaison, fusion, envoi, mode hors ligne |
 | `src/cache.ts` | Copie locale chiffrée (IndexedDB) et bases récentes |
 | `src/quick-unlock.ts` | Déverrouillage par empreinte (WebAuthn PRF + AES-GCM) |
+| `src/breach.ts` | Vérification des fuites (Have I Been Pwned, k-anonymat) |
 | `src/config.ts` | Identifiant client Google (public) et portée Drive |
 | `src/clipboard.ts` | Copie et effacement automatique |
 | `src/ui/dom.ts` | Utilitaires d'interface (jamais de `innerHTML` avec des données) |
@@ -100,7 +108,7 @@ npm run preview    # sert dist/ pour tester la PWA
 
 ## Sécurité : ce qui est en place
 
-- **CSP stricte** : l'appli ne peut charger aucun script externe et ne peut contacter que l'API Google Drive.
+- **CSP stricte** : l'appli ne peut charger aucun script externe et ne peut contacter que l'API Google Drive et le service de vérification des fuites (qui ne reçoit que 5 caractères d'empreinte).
 - **Aucune bibliothèque chargée depuis un CDN** : tout est inclus au build, avec des versions figées dans `package-lock.json`.
 - **Le service worker ne met en cache que l'appli**, jamais tes bases.
 - **Données affichées uniquement en texte** (`textContent`) : un titre piégé ne peut pas exécuter de code.

@@ -8,14 +8,15 @@ import pkg from "./package.json" with { type: "json" };
  * (le serveur de dev de Vite injecte des scripts qu'elle bloquerait).
  * - rien ne se charge depuis un autre site ;
  * - 'wasm-unsafe-eval' est nécessaire pour Argon2 (WebAssembly) ;
- * - connect-src : seule l'API Google Drive est joignable, rien d'autre.
+ * - connect-src : seules l'API Google Drive et la vérification des fuites
+ *   (Have I Been Pwned, qui ne reçoit que 5 caractères d'empreinte) sont joignables.
  */
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "img-src 'self' data:",
-  "connect-src 'self' https://www.googleapis.com",
+  "connect-src 'self' https://www.googleapis.com https://api.pwnedpasswords.com",
   "manifest-src 'self'",
   "worker-src 'self'",
   "object-src 'none'",

@@ -101,6 +101,9 @@ describe("Synchro", () => {
     const pc = await Vault.open(bytes, PWD);
     const phone = await Vault.open(bytes, PWD);
     pc.upsert(entry("Partagé", { Password: "v2-pc" }), shared); // modifié sur PC
+    // Les dates KeePass sont à la seconde près : on laisse passer une seconde pour que
+    // l'ordre des modifications soit sans ambiguïté (sinon le test échoue de temps en temps).
+    await new Promise((r) => setTimeout(r, 1100));
     phone.remove(gone);                                          // supprimé sur Android
     phone.upsert(entry("Nouveau Android"));
 

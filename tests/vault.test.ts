@@ -204,4 +204,18 @@ describe("Groupes", () => {
     expect(v.get(copy).title).toBe("Site - Copie");
     expect(v.password(copy)).toBe("p");
   });
+
+  it("garde le code de double authentification chiffré, comme KeePassXC", async () => {
+    const link = "otpauth://totp/Site:moi?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Site";
+    const v = Vault.create("Test", "maître-otp");
+    const id = v.upsert(entry("Site", { otp: link }));
+    expect(v.get(id).hasOtp).toBe(true);
+    const bytes = await v.save();
+    expect(new TextDecoder().decode(bytes)).not.toContain("GEZDGNBV");
+    const again = await Vault.open(bytes, "maître-otp");
+    expect(again.otp(id)).toBe(link);
+    expect(again.read(id).otp).toBe(link);
+    again.upsert({ ...again.read(id), otp: "" }, id);
+    expect(again.get(id).hasOtp).toBe(false);
+  });
 });

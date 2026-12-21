@@ -29,9 +29,10 @@ kdbxweb.CryptoEngine.setArgon2Impl(
 /** Réglages Argon2id des nouvelles bases. */
 export const ARGON2 = { memoryKiB: 64 * 1024, iterations: 4, parallelism: 2 };
 
-export type Field = "Title" | "UserName" | "Password" | "URL" | "Notes";
-export const FIELDS: Field[] = ["Title", "UserName", "Password", "URL", "Notes"];
-export type EntryInput = Record<Field, string>;
+/** « otp » : lien otpauth:// de double authentification, même champ que KeePassXC. */
+export type Field = "Title" | "UserName" | "Password" | "URL" | "Notes" | "otp";
+export const FIELDS: Field[] = ["Title", "UserName", "Password", "URL", "Notes", "otp"];
+export type EntryInput = Record<Exclude<Field, "otp">, string> & { otp?: string };
 
 /** Vue simple d'une entrée, pour l'interface. Le mot de passe n'y figure jamais. */
 export interface EntryView {
@@ -43,6 +44,7 @@ export interface EntryView {
   groupId: string;
   groupName: string;
   hasPassword: boolean;
+  hasOtp: boolean;
   created: Date | undefined;
   modified: Date | undefined;
   historyCount: number;
@@ -68,7 +70,7 @@ export class WrongPasswordError extends Error {
 const credentials = (password: string) =>
   new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(password));
 
-const text = (entry: kdbxweb.KdbxEntry, key: Field): string => {
+const text = (entry: kdbxweb.KdbxEntry, key: Field | "TOTP Seed"): string => {
   const v = entry.fields.get(key);
   if (v == null) return "";
   return v instanceof kdbxweb.ProtectedValue ? v.getText() : String(v);
@@ -263,6 +265,7 @@ export class Vault {
       groupId: g.uuid.id,
       groupName: g.name ?? "",
       hasPassword: text(e, "Password") !== "",
+      hasOtp: this.otpOf(e) !== "",
       created: e.times.creationTime,
       modified: e.times.lastModTime,
       historyCount: e.history.length,
@@ -293,9 +296,17 @@ export class Vault {
   /** Le mot de passe n'est déchiffré qu'à la demande. */
   password(id: string): string { return text(this.find(id), "Password"); }
 
+  /** Lien de double authentification, déchiffré à la demande. */
+  otp(id: string): string { return this.otpOf(this.find(id)); }
+
+  /** Champ « otp », ou ancien format KeePassXC (« TOTP Seed », clé seule). */
+  private otpOf(e: kdbxweb.KdbxEntry): string { return text(e, "otp") || text(e, "TOTP Seed"); }
+
   read(id: string): EntryInput {
     const e = this.find(id);
-    return Object.fromEntries(FIELDS.map((f) => [f, text(e, f)])) as EntryInput;
+    const data = Object.fromEntries(FIELDS.map((f) => [f, text(e, f)])) as EntryInput;
+    data.otp = this.otpOf(e);
+    return data;
   }
 
   isInBin(id: string): boolean { return this.inBin(this.find(id).parentGroup); }
@@ -305,7 +316,7 @@ export class Vault {
     let e: kdbxweb.KdbxEntry;
     if (id) {
       e = this.find(id);
-      const changed = FIELDS.some((f) => text(e, f) !== (f === "Title" || f === "URL" ? data[f].trim() : data[f]));
+      const changed = FIELDS.some((f) => (f === "otp" ? this.otpOf(e) : text(e, f)) !== (f === "Title" || f === "URL" || f === "otp" ? (data[f] ?? "").trim() : data[f]));
       if (changed) e.pushHistory(); // l'ancienne version reste dans l'historique, comme dans KeePass
     } else {
       e = this.db.createEntry(this.group(groupId ?? this.rootId));
@@ -315,6 +326,9 @@ export class Vault {
     e.fields.set("Password", kdbxweb.ProtectedValue.fromString(data.Password)); // protégé en mémoire
     e.fields.set("URL", data.URL.trim());
     e.fields.set("Notes", data.Notes);
+    const otp = (data.otp ?? "").trim();
+    if (otp && otp !== this.otpOf(e)) e.fields.set("otp", kdbxweb.ProtectedValue.fromString(otp));
+    else if (!otp) { e.fields.delete("otp"); e.fields.delete("TOTP Seed"); e.fields.delete("TOTP Settings"); }
     e.times.update();
     if (id && groupId && e.parentGroup?.uuid.id !== groupId) this.db.move(e, this.group(groupId));
     return e.uuid.id;

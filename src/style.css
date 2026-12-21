@@ -182,7 +182,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .btn.mobile-only{display:inline-flex!important}
   .toolbar{gap:0;padding:4px}
   .tb-group{border:0;padding:0;margin:0}
-  #tb-open,#tb-url,#tb-gen,#tb-edit,#tb-del,#tb-cuser,#tb-cpwd{display:none}
+  #tb-open,#tb-gen,#tb-edit,#tb-del,#tb-cuser,#tb-cpwd{display:none}
   .search{width:auto;flex:1;min-width:110px}
   .search input{font-size:16px}
   .spacer{display:none}
@@ -405,3 +405,15 @@ fieldset.checks{border:1.5px dashed var(--line2);border-radius:12px}
 .breach-list .b-count{font-size:12.5px;color:var(--bad)}
 .breach-list .ic{color:var(--bad)}
 @media (max-width:760px){ #tb-breach{display:grid} }
+
+/* ---------- Double authentification ---------- */
+.otp-hint.ok{color:var(--ok)}
+.otp-hint.bad{color:var(--bad)}
+.otp-code{font-size:1.15rem;letter-spacing:.06em;font-weight:600}
+.otp-left{display:inline-block;width:44px;height:6px;border:1.5px solid var(--line);border-radius:4px;margin:0 6px 0 10px;overflow:hidden;vertical-align:middle}
+.otp-left i{display:block;height:100%;background:var(--pink-ink);transition:width .9s linear}
+.otp-left.soon i{background:var(--bad)}
+.qr-frame{border:2px solid var(--line);border-radius:12px;overflow:hidden;background:#111;aspect-ratio:4/3;margin-bottom:10px}
+.qr-frame video{width:100%;height:100%;object-fit:cover;display:block}
+.file-btn{position:relative;overflow:hidden}
+.file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}

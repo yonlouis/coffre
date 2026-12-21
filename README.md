@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.3)
+## Fonctions (v3.4)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -35,6 +35,13 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Mot de passe maître complet redemandé tous les 14 jours
 - **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
 - Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Double authentification (v3.4)
+
+- Champ « Double authentification » dans l'éditeur : scanne le QR code d'un site (caméra, capture d'écran choisie ou collée avec Ctrl+V) ou tape la clé secrète
+- Le code à 6 chiffres s'affiche dans le détail de l'entrée et se renouvelle toutes les 30 s ; un clic le copie (aussi dans le menu clic droit)
+- Calcul local (RFC 6238), sans réseau ; la clé est stockée chiffrée dans le champ `otp`, comme KeePassXC et KeePassDX
+- Le bouton « Ouvrir l'URL » a été retiré (l'adresse reste cliquable dans le détail)
 
 ### Vérification des fuites (v3.3)
 
@@ -99,6 +106,8 @@ npm run preview    # sert dist/ pour tester la PWA
 | `src/sync.ts` | Moteur de synchro : comparaison, fusion, envoi, mode hors ligne |
 | `src/cache.ts` | Copie locale chiffrée (IndexedDB) et bases récentes |
 | `src/quick-unlock.ts` | Déverrouillage par empreinte (WebAuthn PRF + AES-GCM) |
+| `src/totp.ts` | Codes de double authentification (TOTP) |
+| `src/qr.ts` | Lecture de QR code (caméra ou image), sur l'appareil |
 | `src/breach.ts` | Vérification des fuites (Have I Been Pwned, k-anonymat) |
 | `src/config.ts` | Identifiant client Google (public) et portée Drive |
 | `src/clipboard.ts` | Copie et effacement automatique |

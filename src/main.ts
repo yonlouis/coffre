@@ -20,6 +20,8 @@ import { googleConfigured, accessToken, signIn, consumeRedirect, rememberedAccou
 import { listBases, reachable, accountEmail, AuthRequired, Offline, DriveError } from "./drive";
 import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
 import { checkPasswords, BreachOffline } from "./breach";
+import { parseOtp, normalizeOtp, totpCode, formatCode, OtpError } from "./totp";
+import { scanCamera, decodeImage, cameraAvailable } from "./qr";
 import { recents, forget, dropCached, getCached, type CachedBase } from "./cache";
 import {
   info as quickInfo, support as quickSupport, enableDevice, enablePhone, unlock as quickUnlock,
@@ -705,7 +707,7 @@ function renderTable() {
       const col = (ev.target as HTMLElement).closest("td")?.cellIndex ?? 0;
       if (col === 1) void copySecret(e.user, "Nom d'utilisateur");
       else if (col === 2) void copySecret(V().password(e.id), "Mot de passe");
-      else if (col === 3) openUrl(e.id);
+      else if (col === 3 && e.url) void copySecret(e.url, "URL");
       else openEditor(e.id);
     };
     tr.oncontextmenu = (ev) => { ev.preventDefault(); selectEntry(e.id, false); entryMenu(ev.clientX, ev.clientY); };
@@ -769,8 +771,8 @@ function entryMenu(x: number, y: number) {
   contextMenu(x, y, [
     { label: "Copier le nom d'utilisateur", icon: "user", kbd: "Ctrl+B", disabled: !e.user, run: () => void copySecret(e.user, "Nom d'utilisateur") },
     { label: "Copier le mot de passe", icon: "key", kbd: "Ctrl+C", disabled: !e.hasPassword, run: () => void copySecret(V().password(id), "Mot de passe") },
+    { label: "Copier le code 2FA", icon: "shield", disabled: !e.hasOtp, run: () => void copyOtp(id) },
     { label: "Copier l'URL", icon: "copy", disabled: !e.url, run: () => void copySecret(e.url, "URL") },
-    { label: "Ouvrir l'URL", icon: "link", kbd: "Ctrl+U", disabled: !safeUrl(e.url), run: () => openUrl(id) },
     { sep: true },
     { label: "Modifier", icon: "edit", kbd: "Ctrl+E", run: () => openEditor(id) },
     { label: "Dupliquer", icon: "copy", kbd: "Ctrl+K", disabled: inBin, run: () => duplicateEntry(id) },
@@ -795,6 +797,8 @@ function renderPreview() {
   a.textContent = e.url || "—";
   if (safeUrl(e.url)) a.href = e.url; else a.removeAttribute("href");
   $("pv-notes").textContent = e.notes || "—";
+  for (const n of document.querySelectorAll<HTMLElement>(".pv-otp-row")) show(n, e.hasOtp);
+  void tickOtp();
   $("pv-dates").textContent = `${fmtDate(e.modified)} · créé le ${fmtDate(e.created)}` +
     (e.historyCount ? ` · ${e.historyCount} version(s) précédente(s)` : "");
 }
@@ -805,6 +809,7 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-pv-copy]")) {
   b.onclick = () => {
     if (!state.entryId) return;
     if (b.dataset.pvCopy === "pwd") void copySecret(V().password(state.entryId), "Mot de passe");
+    else if (b.dataset.pvCopy === "otp") void copyOtp(state.entryId);
     else void copySecret(V().get(state.entryId).user, "Nom d'utilisateur");
   };
 }
@@ -823,7 +828,6 @@ $("tb-edit").onclick = () => state.entryId && openEditor(state.entryId);
 $("tb-del").onclick = () => state.entryId && void deleteEntry(state.entryId);
 $("tb-cuser").onclick = () => state.entryId && void copySecret(V().get(state.entryId).user, "Nom d'utilisateur");
 $("tb-cpwd").onclick = () => state.entryId && void copySecret(V().password(state.entryId), "Mot de passe");
-$("tb-url").onclick = () => state.entryId && openUrl(state.entryId);
 $("tb-gen").onclick = () => openGenerator(false);
 $("tb-breach").onclick = () => openBreach();
 $in("search").oninput = () => { state.entryId = null; refresh(); };
@@ -837,11 +841,6 @@ $("scrim").onclick = closeDrawer;
 // Actions sur les entrées
 // ============================================================
 const safeUrl = (u: string) => /^https?:\/\//i.test(u.trim());
-function openUrl(id: string) {
-  const url = V().get(id).url;
-  if (safeUrl(url)) window.open(url, "_blank", "noopener,noreferrer");
-  else toast(url ? "URL non prise en charge (http/https uniquement)" : "Pas d'URL pour cette entrée");
-}
 function duplicateEntry(id: string) {
   state.entryId = V().duplicate(id);
   setDirty(true);
@@ -864,16 +863,18 @@ async function deleteEntry(id: string) {
 
 // ---------- Éditeur ----------
 const FORM: Record<keyof EntryInput, string> = {
-  Title: "e-title", UserName: "e-user", Password: "e-pwd", URL: "e-url", Notes: "e-notes",
+  Title: "e-title", UserName: "e-user", Password: "e-pwd", URL: "e-url", Notes: "e-notes", otp: "e-otp",
 };
 function openEditor(id: string | null) {
   hideMenu();
   state.editingId = id;
   $("entry-h").textContent = id ? "Modifier l'entrée" : "Nouvelle entrée";
   const data = id ? V().read(id) : null;
-  for (const [field, inputId] of Object.entries(FORM)) $in(inputId).value = data ? data[field as keyof EntryInput] : "";
+  for (const [field, inputId] of Object.entries(FORM)) $in(inputId).value = data ? data[field as keyof EntryInput] ?? "" : "";
   if (!id) $in("e-pwd").value = generate(readGenOptions()); // mot de passe fort d'office
   $in("e-pwd").type = "password";
+  $in("e-otp").type = "password";
+  void paintOtpHint();
   paintMeter($("e-meter"), $("e-meter-txt"), $in("e-pwd").value);
 
   // Liste des groupes (hors corbeille, sauf si l'entrée y est déjà)
@@ -892,6 +893,14 @@ $("e-gen").onclick = () => openGenerator(true);
 $("form-entry").onsubmit = (ev) => {
   ev.preventDefault();
   const data = Object.fromEntries(Object.entries(FORM).map(([f, i]) => [f, $in(i).value])) as EntryInput;
+  try {
+    data.otp = normalizeOtp(data.otp ?? "", data.Title);
+  } catch (err) {
+    if (!(err instanceof OtpError)) throw err;
+    $in("e-otp").type = "text";
+    $in("e-otp").focus();
+    return void paintOtpHint();
+  }
   const groupId = $<HTMLSelectElement>("e-group").value;
   state.entryId = V().upsert(data, state.editingId ?? undefined, groupId);
   if (!$in("search").value) state.groupId = groupId; // on suit l'entrée dans son groupe
@@ -899,7 +908,110 @@ $("form-entry").onsubmit = (ev) => {
   closeDialog("dlg-entry");
   refresh();
 };
-$("dlg-entry").addEventListener("closed", () => { $in("e-pwd").value = ""; state.editingId = null; });
+$("dlg-entry").addEventListener("closed", () => { $in("e-pwd").value = ""; $in("e-otp").value = ""; state.editingId = null; });
+
+// ---------- Double authentification (TOTP) ----------
+async function copyOtp(id: string) {
+  const uri = V().otp(id);
+  if (!uri) return toast("Pas de code de double authentification pour cette entrée");
+  try {
+    const { code, remaining } = await totpCode(parseOtp(uri));
+    await copySecret(code, `Code 2FA (encore ${remaining} s)`);
+  } catch { toast("Code de double authentification illisible : modifie l'entrée pour le corriger"); }
+}
+
+/** Met à jour le code affiché dans le détail ; appelé chaque seconde. */
+async function tickOtp() {
+  const id = state.entryId;
+  if (!state.vault || !id || document.hidden) return;
+  let e;
+  try { e = V().get(id); } catch { return; }
+  if (!e.hasOtp) return;
+  try {
+    const otp = parseOtp(V().otp(id));
+    const { code, remaining } = await totpCode(otp);
+    if (state.entryId !== id) return;
+    $("pv-otp").textContent = formatCode(code);
+    $("pv-otp-bar").style.width = `${(remaining / otp.period) * 100}%`;
+    $("pv-otp-left").classList.toggle("soon", remaining <= 5);
+    $("pv-otp-left").title = `Change dans ${remaining} s`;
+  } catch {
+    $("pv-otp").textContent = "code illisible";
+  }
+}
+setInterval(() => void tickOtp(), 1000);
+
+/** Sous le champ de l'éditeur : code actuel si la clé est bonne, sinon l'erreur. */
+async function paintOtpHint() {
+  const v = $in("e-otp").value.trim();
+  const hint = $("e-otp-txt");
+  hint.classList.remove("ok", "bad");
+  if (!v) { hint.textContent = "Facultatif. Quand un site affiche un QR code de double authentification, scanne-le ici."; return; }
+  try {
+    const otp = parseOtp(v);
+    const { code } = await totpCode(otp);
+    if ($in("e-otp").value.trim() !== v) return;
+    const who = [otp.issuer, otp.account].filter(Boolean).join(" · ");
+    hint.textContent = `✓ Code actuel : ${formatCode(code)}${who ? ` (${who})` : ""}. Tape-le sur le site pour terminer l'activation.`;
+    hint.classList.add("ok");
+  } catch (err) {
+    hint.textContent = err instanceof OtpError ? err.message : "Clé illisible";
+    hint.classList.add("bad");
+  }
+}
+$in("e-otp").oninput = () => void paintOtpHint();
+
+let stopCamera: (() => void) | null = null;
+function useQr(text: string) {
+  try {
+    parseOtp(text);
+  } catch (err) {
+    $("qr-status").textContent = err instanceof OtpError ? err.message : "QR code illisible";
+    $("qr-status").className = "small br-status bad";
+    return false;
+  }
+  $in("e-otp").value = text.trim();
+  closeDialog("dlg-qr");
+  void paintOtpHint();
+  toast("QR code lu");
+  return true;
+}
+async function startCamera() {
+  const video = $<HTMLVideoElement>("qr-video");
+  if (!cameraAvailable()) { show(video.parentElement!, false); return; }
+  show(video.parentElement!);
+  $("qr-status").textContent = "Vise le QR code avec la caméra…";
+  try {
+    stopCamera = await scanCamera(video, (text) => { stopCamera = null; if (!useQr(text)) void startCamera(); });
+    if ($("dlg-qr").classList.contains("hidden")) stopCamera?.();
+  } catch {
+    show(video.parentElement!, false);
+    $("qr-status").textContent = "Caméra indisponible : choisis plutôt une image du QR code.";
+  }
+}
+$("e-otp-scan").onclick = () => {
+  $("qr-status").className = "small br-status";
+  $("qr-status").textContent = "";
+  openDialog("dlg-qr");
+  void startCamera();
+};
+$("dlg-qr").addEventListener("closed", () => { stopCamera?.(); stopCamera = null; });
+async function qrFromImage(file: Blob) {
+  $("qr-status").className = "small br-status";
+  $("qr-status").textContent = "Lecture de l'image…";
+  try {
+    const text = await decodeImage(file);
+    if (text) useQr(text);
+    else { $("qr-status").textContent = "Aucun QR code trouvé dans cette image."; $("qr-status").className = "small br-status bad"; }
+  } catch { $("qr-status").textContent = "Image illisible."; $("qr-status").className = "small br-status bad"; }
+}
+$in("qr-file").onchange = () => { const f = $in("qr-file").files?.[0]; $in("qr-file").value = ""; if (f) void qrFromImage(f); };
+document.addEventListener("paste", (ev) => {
+  if ($("dlg-qr").classList.contains("hidden")) return;
+  const item = [...(ev.clipboardData?.items ?? [])].find((i) => i.type.startsWith("image/"));
+  const f = item?.getAsFile();
+  if (f) { ev.preventDefault(); void qrFromImage(f); }
+});
 
 // ---------- Vérification des fuites (à la demande uniquement) ----------
 function openBreach() {
@@ -1040,7 +1152,7 @@ async function save() {
 async function lock(reason: "manual" | "auto") {
   if (!state.vault) return;
   hideMenu();
-  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
+  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
   clearTimeout(state.syncTimer);
   state.lockedBytes = await V().save();
   // Base Drive : les modifs pas encore envoyées sont gardées (chiffrées) sur l'appareil
@@ -1103,7 +1215,6 @@ document.addEventListener("keydown", (e) => {
   }
   if (ctrl && k === "b") return act(() => void copySecret(V().get(id).user, "Nom d'utilisateur"));
   if (ctrl && k === "c" && !typing && !getSelection()?.toString()) return act(() => void copySecret(V().password(id), "Mot de passe"));
-  if (ctrl && k === "u") return act(() => openUrl(id));
   if (ctrl && k === "e") return act(() => openEditor(id));
   if (ctrl && k === "k") return act(() => duplicateEntry(id));
   if (typing) return;

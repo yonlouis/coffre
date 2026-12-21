@@ -116,3 +116,13 @@ export async function reachable(timeoutMs = 3000): Promise<boolean> {
     clearTimeout(t);
   }
 }
+
+/** Adresse du compte Google connecté (pour ne plus avoir à choisir le compte à chaque fois). */
+export async function accountEmail(): Promise<string | null> {
+  try {
+    const res = await call(`${API}/about?fields=user(emailAddress)`);
+    return ((await res.json()).user?.emailAddress as string | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}

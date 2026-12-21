@@ -10,8 +10,8 @@ import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupV
 import { DEFAULT_GEN, generate, strength, type GenOptions } from "./generator";
 import { pickExisting, pickNew, fileNameFor, type Store } from "./storage";
 import { copySecret, clear as clearClipboard, clipboardPending } from "./clipboard";
-import { googleConfigured, accessToken, signIn, consumeRedirect, type AuthIntent } from "./google-auth";
-import { listBases, reachable, AuthRequired, Offline, DriveError } from "./drive";
+import { googleConfigured, accessToken, signIn, consumeRedirect, rememberedAccount, rememberAccount, type AuthIntent } from "./google-auth";
+import { listBases, reachable, accountEmail, AuthRequired, Offline, DriveError } from "./drive";
 import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
 import { recents, forget, dropCached, getCached, type CachedBase } from "./cache";
 import {
@@ -98,6 +98,9 @@ const driveErrorText = (e: unknown) =>
 // ============================================================
 async function renderWelcome() {
   show($("drive-zone"), googleConfigured());
+  const acc = rememberedAccount();
+  $("g-email").textContent = acc ?? "";
+  show($("g-account"), !!acc);
   ($("local-zone") as HTMLDetailsElement).open = !googleConfigured();
   const list = $("recent-list");
   const items = await Promise.all(recents().map(async (r) => ({ r, cached: await getCached(r.fileId) })));
@@ -135,6 +138,12 @@ $("w-drive-create").onclick = () => withGoogle({ do: "create" }, () => openNewDi
 $("w-drive-open").onclick = () => withGoogle({ do: "pick" }, () => void showPick());
 $("w-drive-import").onclick = () => withGoogle({ do: "import" }, () => void importToDrive());
 $("w-open").onclick = () => void openLocalFile();
+$("g-switch").onclick = (e) => {
+  e.preventDefault();
+  rememberAccount(null); // la prochaine connexion reproposera le choix du compte
+  void renderWelcome();
+  toast("Le choix du compte Google sera proposé à la prochaine connexion");
+};
 $("w-create").onclick = () => openNewDialog("local");
 
 async function showPick() {
@@ -1043,8 +1052,12 @@ $in("search").addEventListener("keydown", (e) => {
 {
   const back = consumeRedirect();
   void renderWelcome();
-  if (back && "error" in back) welcomeError(back.error);
-  else if (back) {
+  if (back && "error" in back) {
+    welcomeError(back.error);
+    if (back.error.includes("annulée")) rememberAccount(null); // mauvais compte ? on reproposera le choix
+  } else if (back) {
+    // Mémorise le compte utilisé : Google ne demandera plus de le choisir
+    void accountEmail().then((email) => { if (email) { rememberAccount(email); void renderWelcome(); } });
     const i = back.intent;
     if (i.do === "open" || i.do === "resume") void openDrive(i.fileId);
     else if (i.do === "pick") void showPick();

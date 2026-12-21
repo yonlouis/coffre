@@ -34,8 +34,17 @@ export function forgetToken() { token = null; }
 /** Adresse de retour : la page de l'appli elle-même (ex. https://yonlouis.github.io/coffre/). */
 export const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, "");
 
+// ---------- Compte Google mémorisé (juste l'adresse, pour éviter le choix du compte) ----------
+const HINT_KEY = "coffre.google.account";
+export function rememberedAccount(): string | null {
+  try { return localStorage.getItem(HINT_KEY); } catch { return null; }
+}
+export function rememberAccount(email: string | null) {
+  try { if (email) localStorage.setItem(HINT_KEY, email); else localStorage.removeItem(HINT_KEY); } catch { /* sans stockage : tant pis */ }
+}
+
 /** Part vers Google. La page est quittée : rien de déchiffré ne doit rester ouvert. */
-export function signIn(intent: AuthIntent, loginHint?: string): void {
+export function signIn(intent: AuthIntent, loginHint = rememberedAccount() ?? undefined): void {
   const nonce = crypto.getRandomValues(new Uint8Array(16)).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
   // Le « state » protège contre une réponse forgée : on ne l'accepte au retour que s'il correspond.
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ nonce, intent }));

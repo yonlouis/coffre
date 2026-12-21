@@ -12,7 +12,7 @@ import "@fontsource/space-grotesk/600.css";
 import "@fontsource/space-grotesk/700.css";
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView } from "./vault";
+import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo } from "./vault";
 import { DEFAULT_GEN, generate, strength, type GenOptions } from "./generator";
 import { pickExisting, pickNew, fileNameFor, type Store } from "./storage";
 import { copySecret, clear as clearClipboard, clipboardPending } from "./clipboard";
@@ -50,7 +50,10 @@ const state = {
   newMode: "drive" as "drive" | "local",
   groupId: "",                             // groupe sélectionné dans l'arbre
   entryId: null as string | null,          // entrée sélectionnée
-  editingId: null as string | null,        // entrée ouverte dans l'éditeur (null = nouvelle)
+  editingId: null as string | null,
+  // pièces jointes en cours d'édition : gardées, retirées, ajoutées (validées avec « OK »)
+  files: { kept: [] as AttachmentInfo[], removed: [] as string[], added: [] as { name: string; bytes: Uint8Array }[] },
+  viewing: null as { id: string; name: string } | null,        // entrée ouverte dans l'éditeur (null = nouvelle)
   sort: { key: "title" as SortKey, dir: 1 },
   rows: [] as EntryView[],                 // entrées affichées, dans l'ordre
   showPwd: false,
@@ -691,7 +694,9 @@ function renderTable() {
   $("rows").replaceChildren(...list.map((e) => {
     const tr = el("tr", { draggable: !mobile() },
       el("td", {}, el("span", { className: "t-cell" }, avatar(e.title || "?"),
-        el("span", { className: "t-text" }, el("span", {}, e.title || "(sans titre)"), el("span", { className: "sub" }, e.user || "—")),
+        el("span", { className: "t-text" }, el("span", {}, e.title || "(sans titre)",
+          e.attachments.length ? el("span", { className: "att-ind", title: `${e.attachments.length} pièce(s) jointe(s)` }, icon("clip")) : null),
+          el("span", { className: "sub" }, e.user || "—")),
         query && e.groupName ? el("span", { className: "grp muted" }, `· ${e.groupId === V().rootId ? "racine" : e.groupName}`) : null)),
       el("td", {}, e.user),
       el("td", { className: "c-pwd mono" }, e.hasPassword ? "••••••" : ""),
@@ -798,6 +803,12 @@ function renderPreview() {
   if (safeUrl(e.url)) a.href = e.url; else a.removeAttribute("href");
   $("pv-notes").textContent = e.notes || "—";
   for (const n of document.querySelectorAll<HTMLElement>(".pv-otp-row")) show(n, e.hasOtp);
+  for (const n of document.querySelectorAll<HTMLElement>(".pv-files-row")) show(n, e.attachments.length > 0);
+  $("pv-files").replaceChildren(...e.attachments.map((a) => {
+    const b = el("button", { className: "chip", title: `Ouvrir (${fmtSize(a.size)})` }, icon("clip"), a.name);
+    b.onclick = () => openFile(id, a.name);
+    return b;
+  }));
   void tickOtp();
   $("pv-dates").textContent = `${fmtDate(e.modified)} · créé le ${fmtDate(e.created)}` +
     (e.historyCount ? ` · ${e.historyCount} version(s) précédente(s)` : "");
@@ -875,6 +886,8 @@ function openEditor(id: string | null) {
   $in("e-pwd").type = "password";
   $in("e-otp").type = "password";
   void paintOtpHint();
+  state.files = { kept: id ? V().get(id).attachments : [], removed: [], added: [] };
+  renderFiles();
   paintMeter($("e-meter"), $("e-meter-txt"), $in("e-pwd").value);
 
   // Liste des groupes (hors corbeille, sauf si l'entrée y est déjà)
@@ -890,7 +903,7 @@ function openEditor(id: string | null) {
 }
 $in("e-pwd").oninput = () => paintMeter($("e-meter"), $("e-meter-txt"), $in("e-pwd").value);
 $("e-gen").onclick = () => openGenerator(true);
-$("form-entry").onsubmit = (ev) => {
+$("form-entry").onsubmit = async (ev) => {
   ev.preventDefault();
   const data = Object.fromEntries(Object.entries(FORM).map(([f, i]) => [f, $in(i).value])) as EntryInput;
   try {
@@ -902,13 +915,91 @@ $("form-entry").onsubmit = (ev) => {
     return void paintOtpHint();
   }
   const groupId = $<HTMLSelectElement>("e-group").value;
-  state.entryId = V().upsert(data, state.editingId ?? undefined, groupId);
+  const add = await Promise.all(state.files.added.map((f) => V().prepareFile(f.name, f.bytes)));
+  state.entryId = V().upsert(data, state.editingId ?? undefined, groupId, { add, remove: state.files.removed });
   if (!$in("search").value) state.groupId = groupId; // on suit l'entrée dans son groupe
   setDirty(true);
   closeDialog("dlg-entry");
   refresh();
 };
-$("dlg-entry").addEventListener("closed", () => { $in("e-pwd").value = ""; $in("e-otp").value = ""; state.editingId = null; });
+$("dlg-entry").addEventListener("closed", () => {
+  $in("e-pwd").value = ""; $in("e-otp").value = ""; state.editingId = null;
+  state.files = { kept: [], removed: [], added: [] };
+});
+
+// ---------- Pièces jointes ----------
+const MAX_FILE = 20 * 1024 * 1024;
+const fmtSize = (n: number) => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`;
+const IMAGE_TYPES: Record<string, string> = { jpg: "jpeg", jpeg: "jpeg", png: "png", webp: "webp", gif: "gif", bmp: "bmp", avif: "avif" };
+
+function renderFiles() {
+  const f = state.files;
+  const item = (name: string, size: number, onRemove: () => void) => {
+    const rm = el("button", { type: "button", className: "btn icon ghost", title: `Retirer ${name}` }, icon("x"));
+    rm.onclick = () => { onRemove(); renderFiles(); };
+    return el("li", {}, icon("clip"), el("span", { className: "att-name" }, name), el("span", { className: "muted small" }, fmtSize(size)), rm);
+  };
+  $("e-files").replaceChildren(
+    ...f.kept.filter((a) => !f.removed.includes(a.name)).map((a) => item(a.name, a.size, () => f.removed.push(a.name))),
+    ...f.added.map((a, i) => item(a.name, a.bytes.length, () => f.added.splice(i, 1))));
+}
+
+/** Photos de téléphone : réduites à 2400 px en JPEG si ça les allège (lisible, base plus légère). */
+async function shrink(file: File): Promise<{ name: string; bytes: Uint8Array }> {
+  const original = { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+  if (!/^image\/(jpeg|png|webp|heic|heif|avif)$/.test(file.type) || file.size < 600 * 1024) return original;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.85));
+    if (!blob || blob.size >= file.size) return original;
+    return { name: file.name.replace(/\.[^.]+$/, "") + ".jpg", bytes: new Uint8Array(await blob.arrayBuffer()) };
+  } catch { return original; }
+}
+
+$in("e-file").onchange = async () => {
+  const files = [...($in("e-file").files ?? [])];
+  $in("e-file").value = "";
+  const tooBig: string[] = [];
+  for (const file of files) {
+    const f = await shrink(file);
+    if (f.bytes.length > MAX_FILE) { tooBig.push(file.name); continue; }
+    state.files.added.push(f);
+  }
+  renderFiles();
+  if (tooBig.length) toast(`Trop lourd (20 Mo maximum) : ${tooBig.join(", ")}`);
+};
+
+function openFile(id: string, name: string) {
+  state.viewing = { id, name };
+  $("file-h").textContent = name;
+  const img = $<HTMLImageElement>("file-img");
+  const type = IMAGE_TYPES[name.split(".").pop()!.toLowerCase()];
+  show(img.parentElement!, !!type);
+  show($("file-noview"), !type);
+  if (type) {
+    const bytes = V().attachment(id, name);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    img.src = `data:image/${type};base64,${btoa(bin)}`;
+    img.alt = name;
+  }
+  openDialog("dlg-file", "file-dl");
+}
+$("file-dl").onclick = () => {
+  const v = state.viewing;
+  if (!v || !state.vault) return;
+  const url = URL.createObjectURL(new Blob([V().attachment(v.id, v.name) as BlobPart]));
+  const a = Object.assign(document.createElement("a"), { href: url, download: v.name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+};
+$("dlg-file").addEventListener("closed", () => { $<HTMLImageElement>("file-img").removeAttribute("src"); state.viewing = null; });
+
 
 // ---------- Double authentification (TOTP) ----------
 async function copyOtp(id: string) {
@@ -1152,7 +1243,7 @@ async function save() {
 async function lock(reason: "manual" | "auto") {
   if (!state.vault) return;
   hideMenu();
-  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
+  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach", "dlg-file"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
   clearTimeout(state.syncTimer);
   state.lockedBytes = await V().save();
   // Base Drive : les modifs pas encore envoyées sont gardées (chiffrées) sur l'appareil

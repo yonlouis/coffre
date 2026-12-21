@@ -218,4 +218,29 @@ describe("Groupes", () => {
     again.upsert({ ...again.read(id), otp: "" }, id);
     expect(again.get(id).hasOtp).toBe(false);
   });
+
+  it("chiffre les pièces jointes dans la base, lisibles après réouverture et fusion", async () => {
+    const v = Vault.create("Test", "maître-pj");
+    const scan = new Uint8Array(5000).map((_, i) => (i * 7) % 251);
+    const marker = new TextEncoder().encode("PASSEPORT-NUMERO-123456");
+    const doc = new Uint8Array([...marker, ...scan]);
+    const id = v.upsert(entry("Passeport"), undefined, undefined, { add: [await v.prepareFile("scan.jpg", doc)] });
+    v.upsert(v.read(id), id, undefined, { add: [await v.prepareFile("scan.jpg", marker)] });
+    expect(v.get(id).attachments.map((a) => a.name)).toEqual(["scan (2).jpg", "scan.jpg"]);
+    const bytes = await v.save();
+    expect(new TextDecoder("latin1").decode(bytes)).not.toContain("PASSEPORT-NUMERO");
+    const again = await Vault.open(bytes, "maître-pj");
+    expect(again.attachment(id, "scan.jpg")).toEqual(doc);
+    expect(again.get(id).attachments).toEqual([{ name: "scan (2).jpg", size: marker.length }, { name: "scan.jpg", size: doc.length }]);
+    // suppression d'un côté, fusion de l'autre : la pièce jointe disparaît partout
+    const phone = await Vault.open(bytes, "maître-pj");
+    await new Promise((r) => setTimeout(r, 1100));
+    phone.upsert(phone.read(id), id, undefined, { remove: ["scan (2).jpg"] });
+    await again.mergeBytes(await phone.save());
+    expect(again.get(id).attachments.map((a) => a.name)).toEqual(["scan.jpg"]);
+    expect(again.attachment(id, "scan.jpg")).toEqual(doc);
+    // copie d'entrée : les pièces jointes suivent
+    const copy = again.duplicate(id);
+    expect(again.attachment(copy, "scan.jpg")).toEqual(doc);
+  });
 });

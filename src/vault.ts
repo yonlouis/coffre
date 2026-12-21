@@ -45,10 +45,26 @@ export interface EntryView {
   groupName: string;
   hasPassword: boolean;
   hasOtp: boolean;
+  attachments: AttachmentInfo[];
   created: Date | undefined;
   modified: Date | undefined;
   historyCount: number;
 }
+
+/** Pièce jointe : nom et taille (le contenu n'est lu qu'à la demande). */
+export interface AttachmentInfo { name: string; size: number }
+
+/** Modifications de pièces jointes appliquées avec l'entrée (préparées par prepareFile). */
+export interface FileChanges { add?: { name: string; binary: kdbxweb.KdbxBinaryWithHash }[]; remove?: string[] }
+
+type StoredBinary = kdbxweb.KdbxBinary | kdbxweb.KdbxBinaryWithHash;
+const binValue = (b: StoredBinary): kdbxweb.KdbxBinary =>
+  b instanceof kdbxweb.ProtectedValue || b instanceof ArrayBuffer ? b : b.value;
+const binBytes = (b: StoredBinary): Uint8Array => {
+  const v = binValue(b);
+  return v instanceof kdbxweb.ProtectedValue ? v.getBinary() : new Uint8Array(v);
+};
+const binSize = (b: StoredBinary): number => binValue(b).byteLength;
 
 /** Vue d'un groupe, à plat dans l'ordre de l'arbre (depth = niveau d'indentation). */
 export interface GroupView {
@@ -266,6 +282,8 @@ export class Vault {
       groupName: g.name ?? "",
       hasPassword: text(e, "Password") !== "",
       hasOtp: this.otpOf(e) !== "",
+      attachments: [...e.binaries].map(([name, b]) => ({ name, size: binSize(b) }))
+        .sort((a, b) => a.name.localeCompare(b.name, "fr")),
       created: e.times.creationTime,
       modified: e.times.lastModTime,
       historyCount: e.history.length,
@@ -312,12 +330,13 @@ export class Vault {
   isInBin(id: string): boolean { return this.inBin(this.find(id).parentGroup); }
 
   /** Crée (id absent) ou modifie une entrée, éventuellement en la déplaçant. Renvoie son id. */
-  upsert(data: EntryInput, id?: string, groupId?: string): string {
+  upsert(data: EntryInput, id?: string, groupId?: string, files: FileChanges = {}): string {
+    const add = files.add ?? [], remove = files.remove ?? [];
     let e: kdbxweb.KdbxEntry;
     if (id) {
       e = this.find(id);
       const changed = FIELDS.some((f) => (f === "otp" ? this.otpOf(e) : text(e, f)) !== (f === "Title" || f === "URL" || f === "otp" ? (data[f] ?? "").trim() : data[f]));
-      if (changed) e.pushHistory(); // l'ancienne version reste dans l'historique, comme dans KeePass
+      if (changed || add.length || remove.length) e.pushHistory(); // l'ancienne version reste dans l'historique, comme dans KeePass
     } else {
       e = this.db.createEntry(this.group(groupId ?? this.rootId));
     }
@@ -329,6 +348,8 @@ export class Vault {
     const otp = (data.otp ?? "").trim();
     if (otp && otp !== this.otpOf(e)) e.fields.set("otp", kdbxweb.ProtectedValue.fromString(otp));
     else if (!otp) { e.fields.delete("otp"); e.fields.delete("TOTP Seed"); e.fields.delete("TOTP Settings"); }
+    for (const name of remove) e.binaries.delete(name);
+    for (const f of add) e.binaries.set(this.freeName(e, f.name), f.binary);
     e.times.update();
     if (id && groupId && e.parentGroup?.uuid.id !== groupId) this.db.move(e, this.group(groupId));
     return e.uuid.id;
@@ -337,7 +358,31 @@ export class Vault {
   /** Copie d'une entrée dans le même groupe, titre suffixé « - Copie ». */
   duplicate(id: string): string {
     const src = this.read(id);
-    return this.upsert({ ...src, Title: `${src.Title} - Copie` }, undefined, this.find(id).parentGroup!.uuid.id);
+    const copy = this.upsert({ ...src, Title: `${src.Title} - Copie` }, undefined, this.find(id).parentGroup!.uuid.id);
+    const from = this.find(id), to = this.find(copy);
+    for (const [name, b] of from.binaries) to.binaries.set(name, b); // même contenu, partagé dans le fichier
+    return copy;
+  }
+
+  /** Chiffre un fichier dans la base ; à passer ensuite à upsert (files.add). */
+  async prepareFile(name: string, bytes: Uint8Array): Promise<{ name: string; binary: kdbxweb.KdbxBinaryWithHash }> {
+    const binary = await this.db.createBinary(kdbxweb.ProtectedValue.fromBinary(bytes.slice().buffer));
+    return { name: name.trim() || "fichier", binary };
+  }
+
+  /** Contenu d'une pièce jointe, déchiffré à la demande. */
+  attachment(id: string, name: string): Uint8Array {
+    const b = this.find(id).binaries.get(name);
+    if (!b) throw new Error("Pièce jointe introuvable");
+    return binBytes(b);
+  }
+
+  /** « scan.jpg » déjà pris → « scan (2).jpg ». */
+  private freeName(e: kdbxweb.KdbxEntry, name: string): string {
+    if (!e.binaries.has(name)) return name;
+    const dot = name.lastIndexOf(".");
+    const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+    for (let i = 2; ; i++) if (!e.binaries.has(`${base} (${i})${ext}`)) return `${base} (${i})${ext}`;
   }
 
   move(id: string, groupId: string): void { this.db.move(this.find(id), this.group(groupId)); }

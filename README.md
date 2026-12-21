@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.4)
+## Fonctions (v3.5)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -35,6 +35,13 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Mot de passe maître complet redemandé tous les 14 jours
 - **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
 - Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Pièces jointes chiffrées (v3.5)
+
+- « Ajouter un fichier » dans l'éditeur : photo (appareil photo du téléphone) ou PDF — passeport, carte Vitale, permis…
+- Chiffrés dans la base comme le reste, synchronisés par Drive, disponibles hors ligne ; format KeePass standard (lisibles dans KeePassXC / KeePassDX)
+- Les photos lourdes sont réduites à 2400 px en JPEG (une photo de 1,8 Mo passe à ~600 Ko) ; 20 Mo maximum par fichier
+- Dans le détail : un clic sur le fichier l'affiche (images) ou propose de le télécharger (le fichier téléchargé n'est plus chiffré)
 
 ### Double authentification (v3.4)
 

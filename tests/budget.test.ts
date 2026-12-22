@@ -56,3 +56,31 @@ describe("abonnements dans la base", () => {
     expect(pc.budgetItems().find((b) => b.name === "Prêt auto")!.end).toBe("2028-06");
   });
 });
+
+describe("tuiles de l'onglet Notes", () => {
+  it("les range à part, garde le rappel et l'agenda, et se synchronisent", async () => {
+    const v = Vault.create("Test", "maître-notes");
+    const id = v.saveNote({ title: "Sérendipité", kind: "definition", text: "Découverte heureuse", done: false, remindAt: "" });
+    const t = v.saveNote({ title: "Garage", kind: "tache", text: "", done: false, remindAt: "2027-01-05T09:00" });
+    v.calendarId = "cal1@group.calendar.google.com";
+    v.setNoteEvent(t, "ev1", "2027-01-05T09:00");
+    expect(v.groups().map((g) => g.name)).not.toContain("Notes");
+    expect(v.entries()).toHaveLength(0);
+    const bytes = await v.save();
+    const pc = await Vault.open(bytes, "maître-notes");
+    const phone = await Vault.open(bytes, "maître-notes");
+    expect(phone.calendarId).toBe("cal1@group.calendar.google.com");
+    expect(phone.notes().find((n) => n.id === t)).toMatchObject({ kind: "tache", eventId: "ev1", eventAt: "2027-01-05T09:00", remindAt: "2027-01-05T09:00" });
+    await new Promise((r) => setTimeout(r, 1100));
+    phone.setNoteDone(t, true);
+    pc.saveNote({ title: "Idée", kind: "note", text: "x", done: false, remindAt: "" });
+    await pc.mergeBytes(await phone.save());
+    expect(pc.notes().map((n) => n.title).sort()).toEqual(["Garage", "Idée", "Sérendipité"]);
+    expect(pc.notes().find((n) => n.id === t)!.done).toBe(true);
+    pc.removeNote(id);
+    expect(pc.notes().map((n) => n.title)).not.toContain("Sérendipité");
+    // une note marquée « faite » n'a de sens que pour une tâche
+    const n = pc.saveNote({ title: "N", kind: "note", text: "", done: true, remindAt: "" });
+    expect(pc.notes().find((x) => x.id === n)!.done).toBe(false);
+  });
+});

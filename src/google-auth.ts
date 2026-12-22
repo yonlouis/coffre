@@ -8,7 +8,7 @@
  *
  * Le jeton reste en mémoire uniquement : jamais dans le stockage du navigateur.
  */
-import { GOOGLE_CLIENT_ID, DRIVE_SCOPE } from "./config";
+import { GOOGLE_CLIENT_ID, DRIVE_SCOPE, CALENDAR_SCOPE } from "./config";
 
 const STATE_KEY = "coffre.oauth.state";
 
@@ -20,7 +20,7 @@ export type AuthIntent =
   | { do: "import" }
   | { do: "resume"; fileId: string };
 
-interface Token { value: string; expiresAt: number }
+interface Token { value: string; expiresAt: number; scopes: string[] }
 let token: Token | null = null;
 
 export const googleConfigured = () => GOOGLE_CLIENT_ID.length > 0;
@@ -30,6 +30,15 @@ export function accessToken(): string | null {
   return token && Date.now() < token.expiresAt - 120_000 ? token.value : null;
 }
 export function forgetToken() { token = null; }
+
+// ---------- Rappels (Google Agenda) ----------
+// Une fois l'agenda autorisé, chaque connexion le redemande en silence (Google ne repose pas la question).
+const CAL_KEY = "coffre.calendar.granted";
+export function calendarGranted(): boolean {
+  try { return localStorage.getItem(CAL_KEY) === "1"; } catch { return false; }
+}
+/** Le jeton actuel permet-il de gérer l'agenda « Coffre » ? */
+export const tokenHasCalendar = () => !!accessToken() && !!token?.scopes.includes(CALENDAR_SCOPE);
 
 /** Adresse de retour : la page de l'appli elle-même (ex. https://yonlouis.github.io/coffre/). */
 export const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, "");
@@ -44,7 +53,7 @@ export function rememberAccount(email: string | null) {
 }
 
 /** Part vers Google. La page est quittée : rien de déchiffré ne doit rester ouvert. */
-export function signIn(intent: AuthIntent, loginHint = rememberedAccount() ?? undefined): void {
+export function signIn(intent: AuthIntent, loginHint = rememberedAccount() ?? undefined, withCalendar = calendarGranted()): void {
   const nonce = crypto.getRandomValues(new Uint8Array(16)).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
   // Le « state » protège contre une réponse forgée : on ne l'accepte au retour que s'il correspond.
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ nonce, intent }));
@@ -52,8 +61,8 @@ export function signIn(intent: AuthIntent, loginHint = rememberedAccount() ?? un
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(),
     response_type: "token",
-    scope: DRIVE_SCOPE,
-    include_granted_scopes: "false",
+    scope: withCalendar ? `${DRIVE_SCOPE} ${CALENDAR_SCOPE}` : DRIVE_SCOPE,
+    include_granted_scopes: withCalendar ? "true" : "false",
     state: nonce,
   });
   if (loginHint) params.set("login_hint", loginHint);
@@ -78,6 +87,9 @@ export function consumeRedirect(): { intent: AuthIntent } | { error: string } | 
   }
   const scopes = (p.get("scope") ?? "").split(" ");
   if (!scopes.includes(DRIVE_SCOPE)) return { error: "L'accès à Google Drive n'a pas été accordé." };
-  token = { value: p.get("access_token")!, expiresAt: Date.now() + Number(p.get("expires_in") ?? 3600) * 1000 };
+  token = { value: p.get("access_token")!, expiresAt: Date.now() + Number(p.get("expires_in") ?? 3600) * 1000, scopes };
+  try {
+    if (scopes.includes(CALENDAR_SCOPE)) localStorage.setItem(CAL_KEY, "1");
+  } catch { /* sans stockage : l'autorisation sera redemandée */ }
   return { intent };
 }

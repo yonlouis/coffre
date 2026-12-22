@@ -25,6 +25,9 @@
   <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7L13 4.4a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></symbol>
   <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h11v4"/><path d="M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8 11h8M8 15h8M8 19h5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="16" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="16" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="16" r="1.2" fill="currentColor"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
@@ -168,6 +171,7 @@
   <nav class="tabs" id="tabs" role="tablist">
     <button class="tab active" role="tab" data-tab="pwd" aria-selected="true"><svg class="ic"><use href="#i-key"/></svg>Mots de passe</button>
     <button class="tab" role="tab" data-tab="budget" aria-selected="false"><svg class="ic"><use href="#i-wallet"/></svg>Abonnements</button>
+    <button class="tab" role="tab" data-tab="notes" aria-selected="false"><svg class="ic"><use href="#i-note"/></svg>Notes</button>
   </nav>
 
   <div class="panes">
@@ -243,6 +247,23 @@
     <div class="b-empty hidden" id="b-empty">
       <p><b>Aucun abonnement pour l'instant.</b></p>
       <p class="muted">Ajoute tes abonnements (YouTube, Netflix, salle de sport…) et tes crédits en cours : Coffre calcule ce que ça te coûte chaque mois et te dit quand ça tombe.</p>
+    </div>
+  </section>
+  <section class="notes-tab hidden" id="notes" role="tabpanel" aria-label="Notes">
+    <div class="n-head">
+      <div class="n-filters" id="n-filters" role="group" aria-label="Filtrer">
+        <button class="chip on" data-f="all">Tout</button>
+        <button class="chip" data-f="tache">Tâches</button>
+        <button class="chip" data-f="definition">Définitions</button>
+        <button class="chip" data-f="note">Notes</button>
+        <button class="chip" data-f="rappel"><svg class="ic"><use href="#i-bell"/></svg>Rappels</button>
+      </div>
+      <button class="btn primary" id="n-add"><svg class="ic"><use href="#i-plus"/></svg>Ajouter</button>
+    </div>
+    <div class="n-grid" id="n-grid"></div>
+    <div class="b-empty hidden" id="n-empty">
+      <p><b>Rien ici pour l'instant.</b></p>
+      <p class="muted">Des tuiles pour tout ce que tu veux garder sous la main : une définition, une tâche à faire, une idée… Et sur chacune, un rappel qui sonne sur ton téléphone.</p>
     </div>
   </section>
   <button class="fab" id="fab-new" aria-label="Nouvelle entrée"><svg class="ic"><use href="#i-plus"/></svg></button>
@@ -355,6 +376,41 @@
 </div>
 
 <!-- ======================= VÉRIFICATION DES FUITES ======================= -->
+<!-- ======================= TUILE (onglet Notes) ======================= -->
+<div class="modal hidden" id="dlg-note" role="dialog" aria-modal="true" aria-labelledby="note-h">
+  <form class="dialog wide" id="form-note">
+    <header class="dlg-head"><h2 id="note-h">Nouvelle tuile</h2><button type="button" class="btn icon ghost" data-close title="Fermer"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="dlg-body form-grid">
+      <label for="n-title">Titre</label>
+      <input type="text" id="n-title" required placeholder="Sérendipité, appeler le garage…">
+      <label for="n-kind">Type</label>
+      <div class="n-kind-row">
+        <select id="n-kind"><option value="note">Note</option><option value="definition">Définition</option><option value="tache">Tâche</option></select>
+        <label class="check task-only"><input type="checkbox" id="n-done"> Faite</label>
+      </div>
+      <label for="n-text">Texte</label>
+      <textarea id="n-text" rows="7"></textarea>
+      <label for="n-remind">Rappel</label>
+      <div>
+        <div class="n-quick" id="n-quick">
+          <button type="button" class="chip" data-q="tonight">Ce soir 19 h</button>
+          <button type="button" class="chip" data-q="tomorrow">Demain 9 h</button>
+          <button type="button" class="chip" data-q="week">Dans une semaine</button>
+          <button type="button" class="chip" data-q="none">Aucun</button>
+        </div>
+        <input type="datetime-local" id="n-remind">
+        <div class="muted small" id="n-remind-txt">Ton téléphone sonnera à cette heure, avec un lien vers cette tuile. Seul le titre est envoyé à Google Agenda, pas le texte.</div>
+      </div>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn danger hidden" id="n-del"><svg class="ic"><use href="#i-trash"/></svg>Supprimer</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Annuler</button>
+      <button type="submit" class="btn primary">OK</button>
+    </footer>
+  </form>
+</div>
+
 <!-- ======================= ABONNEMENT ======================= -->
 <div class="modal hidden" id="dlg-budget" role="dialog" aria-modal="true" aria-labelledby="bud-h">
   <form class="dialog" id="form-budget">

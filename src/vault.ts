@@ -81,6 +81,19 @@ export interface BudgetInput {
 export interface BudgetItem extends BudgetInput { id: string; modified: Date | undefined }
 const BUDGET_MARK = "coffre.budget";
 
+/** Tuile de l'onglet « Notes » : note libre, définition ou tâche, avec rappel éventuel. */
+export type NoteKind = "note" | "definition" | "tache";
+export interface NoteInput { title: string; kind: NoteKind; text: string; done: boolean; remindAt: string }
+export interface NoteItem extends NoteInput {
+  id: string;
+  /** Événement Google Agenda en place, et l'heure pour laquelle il a été créé. */
+  eventId: string;
+  eventAt: string;
+  modified: Date | undefined;
+}
+const NOTES_MARK = "coffre.notes";
+const CAL_KEY = "coffre.calendar";
+
 /** Vue d'un groupe, à plat dans l'ordre de l'arbre (depth = niveau d'indentation). */
 export interface GroupView {
   id: string;
@@ -231,6 +244,73 @@ export class Vault {
   // KeePassXC les montre comme des entrées ordinaires avec des champs supplémentaires.
 
   private isBudget(g: kdbxweb.KdbxGroup): boolean { return g.customData?.get(BUDGET_MARK)?.value === "1"; }
+  private isNotes(g: kdbxweb.KdbxGroup): boolean { return g.customData?.get(NOTES_MARK)?.value === "1"; }
+  /** Groupes réservés aux onglets Abonnements et Notes : absents de la liste des mots de passe. */
+  private isHidden(g: kdbxweb.KdbxGroup): boolean { return this.isBudget(g) || this.isNotes(g); }
+  private markedGroup(mark: string, name: string): kdbxweb.KdbxGroup {
+    const found = this.db.getDefaultGroup().groups.find((g) => g.customData?.get(mark)?.value === "1");
+    if (found) return found;
+    const g = this.db.createGroup(this.db.getDefaultGroup(), name);
+    g.customData = new Map([[mark, { value: "1", lastModified: new Date() }]]);
+    return g;
+  }
+
+  // ======================= Notes =======================
+  private notesGroups(): kdbxweb.KdbxGroup[] { return this.db.getDefaultGroup().groups.filter((g) => this.isNotes(g)); }
+
+  notes(): NoteItem[] {
+    return this.notesGroups().flatMap((g) => g.entries).map((e) => ({
+      id: e.uuid.id,
+      title: text(e, "Title"),
+      kind: (["note", "definition", "tache"].includes(field(e, "Type")) ? field(e, "Type") : "note") as NoteKind,
+      text: text(e, "Notes"),
+      done: field(e, "Fait") === "1",
+      remindAt: field(e, "Rappel"),
+      eventId: field(e, "RappelEvenement"),
+      eventAt: field(e, "RappelProgramme"),
+      modified: e.times.lastModTime,
+    })).sort((a, b) => (b.modified?.getTime() ?? 0) - (a.modified?.getTime() ?? 0));
+  }
+
+  saveNote(d: NoteInput, id?: string): string {
+    const values: [string, string][] = [
+      ["Title", d.title.trim() || "Sans titre"], ["Type", d.kind], ["Notes", d.text],
+      ["Fait", d.kind === "tache" && d.done ? "1" : ""], ["Rappel", d.remindAt],
+    ];
+    let e: kdbxweb.KdbxEntry;
+    if (id) {
+      e = this.find(id);
+      if (values.some(([k, v]) => field(e, k) !== v)) e.pushHistory();
+    } else e = this.db.createEntry(this.markedGroup(NOTES_MARK, "Notes"));
+    for (const [k, v] of values) e.fields.set(k, v);
+    e.times.update();
+    return e.uuid.id;
+  }
+
+  setNoteDone(id: string, done: boolean): void {
+    const e = this.find(id);
+    e.fields.set("Fait", done ? "1" : "");
+    e.times.update();
+  }
+
+  /** Note l'événement d'agenda en place (ou son absence) pour cette tuile. */
+  setNoteEvent(id: string, eventId: string, eventAt: string): void {
+    const e = this.find(id);
+    e.fields.set("RappelEvenement", eventId);
+    e.fields.set("RappelProgramme", eventAt);
+    e.times.update();
+  }
+
+  removeNote(id: string): void { this.db.remove(this.find(id)); }
+
+  /** Identifiant de l'agenda « Coffre », partagé entre appareils par la base. */
+  get calendarId(): string { return this.notesGroups()[0]?.customData?.get(CAL_KEY)?.value ?? ""; }
+  set calendarId(v: string) {
+    const g = this.markedGroup(NOTES_MARK, "Notes");
+    g.customData ??= new Map();
+    g.customData.set(CAL_KEY, { value: v, lastModified: new Date() });
+    g.times.update();
+  }
   private budgetGroups(): kdbxweb.KdbxGroup[] {
     return this.db.getDefaultGroup().groups.filter((g) => this.isBudget(g));
   }
@@ -281,7 +361,7 @@ export class Vault {
     const out: GroupView[] = [];
     const bin = this.binId;
     const visit = (g: kdbxweb.KdbxGroup, depth: number, parentId: string | null, inBin: boolean) => {
-      if (this.isBudget(g)) return; // l'onglet Abonnements a son propre affichage
+      if (this.isHidden(g)) return; // les onglets Abonnements et Notes ont leur propre affichage
       const isBin = g.uuid.id === bin;
       out.push({
         id: g.uuid.id, name: g.name ?? "", depth, parentId,
@@ -331,7 +411,7 @@ export class Vault {
 
   // ======================= Entrées =======================
   private *walk(from: kdbxweb.KdbxGroup, includeBin: boolean): Generator<kdbxweb.KdbxEntry> {
-    if (!includeBin && (from.uuid.id === this.binId || this.isBudget(from))) return;
+    if (!includeBin && (from.uuid.id === this.binId || this.isHidden(from))) return;
     yield* from.entries;
     for (const sg of from.groups) yield* this.walk(sg, includeBin);
   }

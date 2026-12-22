@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.6)
+## Fonctions (v3.7)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -35,6 +35,15 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Mot de passe maître complet redemandé tous les 14 jours
 - **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
 - Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Notes et rappels (v3.7)
+
+- Onglet « Notes » : des tuiles (note, définition, tâche) avec titre et texte ; une tâche se coche directement sur la tuile ; filtres Tout / Tâches / Définitions / Notes / Rappels
+- Rappel sur une tuile : raccourcis (ce soir 19 h, demain 9 h, dans une semaine) ou date au choix → événement dans un agenda Google « Coffre » créé par l'appli, avec notification à l'heure dite sur le téléphone (via Google Agenda)
+- Le rappel contient un lien `…/coffre/#tuile=…` : il ouvre Coffre, et la tuile s'affiche dès la base déverrouillée
+- Ce qui part chez Google : le titre de la tuile, l'heure et le lien — jamais le texte
+- Autorisation la plus étroite possible : `calendar.app.created` (Coffre ne voit et ne touche que son propre agenda), demandée une seule fois au premier rappel
+- Prérequis Google Cloud : activer l'API Google Calendar dans le projet et ajouter ce scope dans « Accès aux données » de l'écran de consentement
 
 ### Abonnements & crédits (v3.6)
 
@@ -120,6 +129,7 @@ npm run preview    # sert dist/ pour tester la PWA
 | `src/sync.ts` | Moteur de synchro : comparaison, fusion, envoi, mode hors ligne |
 | `src/cache.ts` | Copie locale chiffrée (IndexedDB) et bases récentes |
 | `src/quick-unlock.ts` | Déverrouillage par empreinte (WebAuthn PRF + AES-GCM) |
+| `src/calendar.ts` | Rappels : agenda « Coffre » et événements Google Agenda |
 | `src/budget.ts` | Calculs des abonnements (coût mensuel, échéances, reste à payer) |
 | `src/totp.ts` | Codes de double authentification (TOTP) |
 | `src/qr.ts` | Lecture de QR code (caméra ou image), sur l'appareil |

@@ -16,3 +16,9 @@ export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
 /** Dossier créé dans « Mon Drive » pour ranger les bases. */
 export const DRIVE_FOLDER = "Coffre";
+
+/**
+ * Rappels : autorisation Google la plus étroite possible. Coffre peut créer SON agenda
+ * « Coffre » et gérer les événements qui s'y trouvent, sans voir ni toucher tes autres agendas.
+ */
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.app.created";

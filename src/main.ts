@@ -12,12 +12,18 @@ import "@fontsource/space-grotesk/600.css";
 import "@fontsource/space-grotesk/700.css";
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo, type BudgetItem, type BudgetKind, type BudgetFreq } from "./vault";
+import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo, type NoteItem, type NoteKind, type BudgetItem, type BudgetKind, type BudgetFreq } from "./vault";
 import { monthly, nextDue, remaining, totalMonthly, isOver, euros } from "./budget";
 import { DEFAULT_GEN, generate, strength, type GenOptions } from "./generator";
 import { pickExisting, pickNew, fileNameFor, type Store } from "./storage";
 import { copySecret, clear as clearClipboard, clipboardPending } from "./clipboard";
-import { googleConfigured, accessToken, signIn, consumeRedirect, rememberedAccount, rememberAccount, type AuthIntent } from "./google-auth";
+import { googleConfigured, accessToken, signIn, consumeRedirect, rememberedAccount, rememberAccount, redirectUri, calendarGranted, tokenHasCalendar, type AuthIntent } from "./google-auth";
+import { ensureCalendar, createReminder, deleteReminder, CalendarAuth, CalendarOffline } from "./calendar";
+
+type Tab = "pwd" | "budget" | "notes";
+const PENDING_REMIND = "coffre.pending.reminder"; // tuile dont le rappel attend l'autorisation Google
+const PENDING_TILE = "coffre.pending.tile";       // tuile à ouvrir (lien reçu dans un rappel)
+
 import { listBases, reachable, accountEmail, AuthRequired, Offline, DriveError } from "./drive";
 import { DriveSync, loadForOpen, createInDrive, type SyncStatus } from "./sync";
 import { checkPasswords, BreachOffline } from "./breach";
@@ -55,7 +61,9 @@ const state = {
   // pièces jointes en cours d'édition : gardées, retirées, ajoutées (validées avec « OK »)
   files: { kept: [] as AttachmentInfo[], removed: [] as string[], added: [] as { name: string; bytes: Uint8Array }[] },
   viewing: null as { id: string; name: string } | null,
-  tab: "pwd" as "pwd" | "budget",            // onglet affiché
+  tab: "pwd" as Tab,                         // onglet affiché
+  noteFilter: "all",                         // filtre de l'onglet Notes
+  noteId: null as string | null,             // tuile ouverte dans l'éditeur
   budgetId: null as string | null,           // abonnement ouvert dans l'éditeur        // entrée ouverte dans l'éditeur (null = nouvelle)
   sort: { key: "title" as SortKey, dir: 1 },
   rows: [] as EntryView[],                 // entrées affichées, dans l'ordre
@@ -569,6 +577,7 @@ function openVault(resume = false) {
   goto("scr-vault");
   refresh();
   state.lastActivity = Date.now();
+  void afterOpen();
 }
 
 /** Redessine tout (arbre, tableau, détail) à partir de la base. */
@@ -580,6 +589,7 @@ function refresh() {
   renderTable();
   renderPreview();
   renderBudget();
+  renderNotes();
 }
 
 // ---------- Arbre des groupes ----------
@@ -838,7 +848,7 @@ function updateToolbar() {
 $("tb-save").onclick = () => void busy($("tb-save"), save);
 $("tb-lock").onclick = () => void lock("manual");
 $("tb-new").onclick = () => openEditor(null);
-$("fab-new").onclick = () => { if (state.tab === "budget") return openBudgetEditor(null); if (!($("tb-new") as HTMLButtonElement).disabled) openEditor(null); };
+$("fab-new").onclick = () => { if (state.tab === "budget") return openBudgetEditor(null); if (state.tab === "notes") return openNoteEditor(null); if (!($("tb-new") as HTMLButtonElement).disabled) openEditor(null); };
 $("tb-edit").onclick = () => state.entryId && openEditor(state.entryId);
 $("tb-del").onclick = () => state.entryId && void deleteEntry(state.entryId);
 $("tb-cuser").onclick = () => state.entryId && void copySecret(V().get(state.entryId).user, "Nom d'utilisateur");
@@ -1247,7 +1257,7 @@ async function save() {
 async function lock(reason: "manual" | "auto") {
   if (!state.vault) return;
   hideMenu();
-  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach", "dlg-file", "dlg-budget"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
+  for (const id of ["dlg-entry", "dlg-gen", "dlg-ask", "dlg-qr", "dlg-breach", "dlg-file", "dlg-budget", "dlg-note"]) if (!$(id).classList.contains("hidden")) closeDialog(id);
   clearTimeout(state.syncTimer);
   state.lockedBytes = await V().save();
   // Base Drive : les modifs pas encore envoyées sont gardées (chiffrées) sur l'appareil
@@ -1301,8 +1311,8 @@ document.addEventListener("keydown", (e) => {
 
   if (ctrl && k === "s") return act(() => void busy($("tb-save"), save));
   if (ctrl && k === "l") return act(() => void lock("manual"));
-  if (state.tab === "budget") {
-    if (ctrl && k === "n") act(() => openBudgetEditor(null));
+  if (state.tab !== "pwd") {
+    if (ctrl && k === "n") act(() => (state.tab === "budget" ? openBudgetEditor(null) : openNoteEditor(null)));
     return;
   }
   if (ctrl && k === "f") return act(() => { $in("search").focus(); $in("search").select(); });
@@ -1341,6 +1351,7 @@ $in("search").addEventListener("keydown", (e) => {
 // Démarrage : retour de Google ?
 // ============================================================
 {
+  takeTileLink(); // ouvert depuis un rappel : la tuile s'affichera une fois la base déverrouillée
   const back = consumeRedirect();
   void renderWelcome();
   if (back && "error" in back) {
@@ -1382,19 +1393,22 @@ const DATE_FR = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short
 const DATE_FR_Y = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 const MONTH_FR = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 
-function setTab(tab: "pwd" | "budget") {
+function setTab(tab: Tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll<HTMLElement>("#tabs .tab")) {
     const on = b.dataset.tab === tab;
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", String(on));
   }
-  $("scr-vault").classList.toggle("mode-budget", tab === "budget");
+  $("scr-vault").classList.toggle("mode-other", tab !== "pwd");
   show($("budget"), tab === "budget");
-  $("fab-new").setAttribute("aria-label", tab === "budget" ? "Nouvel abonnement" : "Nouvelle entrée");
-  if (tab === "budget") { $("preview").classList.remove("open"); renderBudget(); }
+  show($("notes"), tab === "notes");
+  $("fab-new").setAttribute("aria-label", tab === "budget" ? "Nouvel abonnement" : tab === "notes" ? "Nouvelle tuile" : "Nouvelle entrée");
+  if (tab !== "pwd") $("preview").classList.remove("open");
+  renderBudget();
+  renderNotes();
 }
-for (const b of document.querySelectorAll<HTMLElement>("#tabs .tab")) b.onclick = () => setTab(b.dataset.tab as "pwd" | "budget");
+for (const b of document.querySelectorAll<HTMLElement>("#tabs .tab")) b.onclick = () => setTab(b.dataset.tab as Tab);
 
 function budgetCard(b: BudgetItem, today: Date): HTMLElement {
   const over = isOver(b, today);
@@ -1485,3 +1499,209 @@ $("b-del").onclick = async () => {
   refresh();
 };
 $("dlg-budget").addEventListener("closed", () => { state.budgetId = null; });
+
+// ============================================================
+// Onglet Notes : tuiles (notes, définitions, tâches) et rappels
+// ============================================================
+const NOTE_KIND: Record<NoteKind, string> = { note: "Note", definition: "Définition", tache: "Tâche" };
+const tileLink = (id: string) => `${redirectUri()}#tuile=${encodeURIComponent(id)}`;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const toLocalInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const HOUR = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+function fmtWhen(d: Date): string {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+  const h = HOUR.format(d).replace(":", " h ");
+  return diff === 0 ? `aujourd'hui à ${h}` : diff === 1 ? `demain à ${h}` : `${DAY.format(d)} à ${h}`;
+}
+
+function noteCard(n: NoteItem): HTMLElement {
+  const now = Date.now();
+  const at = n.remindAt ? new Date(n.remindAt) : null;
+  let remind: HTMLElement | null = null;
+  if (at) {
+    const past = at.getTime() <= now;
+    const placed = n.eventId && n.eventAt === n.remindAt;
+    remind = el("div", { className: `n-remind${past ? " past" : placed ? "" : " todo"}` }, icon("bell"),
+      past ? `Rappel passé (${fmtWhen(at)})` : placed ? fmtWhen(at) : `${fmtWhen(at)} · pas encore programmé`);
+  }
+  const card = el("div", { className: `n-card k-${n.kind}${n.done ? " done" : ""}`, tabIndex: 0, role: "button" },
+    el("div", { className: "n-top" }, el("span", { className: "n-kind" }, NOTE_KIND[n.kind])),
+    el("div", { className: "n-title" }, n.title),
+    n.text ? el("div", { className: "n-text" }, n.text) : null,
+    remind);
+  if (n.kind === "tache") {
+    const box = el("button", { className: `n-check${n.done ? " on" : ""}`, title: n.done ? "Marquer à faire" : "Marquer comme faite" }, icon("check"));
+    box.setAttribute("aria-pressed", String(n.done));
+    box.onclick = (ev) => {
+      ev.stopPropagation();
+      V().setNoteDone(n.id, !n.done);
+      setDirty(true);
+      renderNotes();
+    };
+    card.querySelector(".n-top")!.prepend(box);
+  }
+  card.onclick = () => openNoteEditor(n.id);
+  card.onkeydown = (ev) => { if (ev.key === "Enter") openNoteEditor(n.id); };
+  return card;
+}
+
+function renderNotes() {
+  if (!state.vault || state.tab !== "notes") return;
+  const f = state.noteFilter;
+  const all = V().notes();
+  const list = all.filter((n) => f === "all" || (f === "rappel" ? !!n.remindAt && new Date(n.remindAt).getTime() > Date.now() : n.kind === f))
+    .sort((a, b) => Number(a.done) - Number(b.done)
+      || (f === "rappel" ? a.remindAt.localeCompare(b.remindAt) : 0)
+      || (b.modified?.getTime() ?? 0) - (a.modified?.getTime() ?? 0));
+  for (const c of document.querySelectorAll<HTMLElement>("#n-filters .chip")) c.classList.toggle("on", c.dataset.f === f);
+  show($("n-empty"), all.length === 0);
+  $("n-grid").replaceChildren(...list.map(noteCard));
+  if (all.length && !list.length) $("n-grid").replaceChildren(el("p", { className: "muted" }, "Aucune tuile dans ce filtre."));
+}
+for (const c of document.querySelectorAll<HTMLElement>("#n-filters .chip")) c.onclick = () => { state.noteFilter = c.dataset.f!; renderNotes(); };
+
+function syncTaskField() { show(document.querySelector<HTMLElement>("#form-note .task-only")!, $<HTMLSelectElement>("n-kind").value === "tache"); }
+$("n-kind").onchange = syncTaskField;
+
+function openNoteEditor(id: string | null) {
+  const n = id ? V().notes().find((x) => x.id === id) ?? null : null;
+  state.noteId = n?.id ?? null;
+  $("note-h").textContent = n ? NOTE_KIND[n.kind] : "Nouvelle tuile";
+  $in("n-title").value = n?.title ?? "";
+  $<HTMLSelectElement>("n-kind").value = n?.kind ?? "note";
+  $in("n-done").checked = !!n?.done;
+  $<HTMLTextAreaElement>("n-text").value = n?.text ?? "";
+  $in("n-remind").value = n?.remindAt ?? "";
+  $in("n-remind").min = toLocalInput(new Date());
+  show($("n-del"), !!n);
+  syncTaskField();
+  openDialog("dlg-note", n ? "n-text" : "n-title");
+}
+$("n-add").onclick = () => openNoteEditor(null);
+
+for (const q of document.querySelectorAll<HTMLElement>("#n-quick .chip")) q.onclick = () => {
+  const d = new Date();
+  if (q.dataset.q === "none") { $in("n-remind").value = ""; return; }
+  if (q.dataset.q === "tonight") { d.setHours(19, 0, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); }
+  if (q.dataset.q === "tomorrow") { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+  if (q.dataset.q === "week") { d.setDate(d.getDate() + 7); d.setHours(9, 0, 0, 0); }
+  $in("n-remind").value = toLocalInput(d);
+};
+
+$("form-note").onsubmit = (ev) => {
+  ev.preventDefault();
+  const remindAt = $in("n-remind").value;
+  const before = state.noteId ? V().notes().find((x) => x.id === state.noteId) : null;
+  if (remindAt && remindAt !== before?.remindAt && new Date(remindAt).getTime() <= Date.now() + 30_000) {
+    toast("Choisis une heure à venir pour le rappel");
+    $in("n-remind").focus();
+    return;
+  }
+  const id = V().saveNote({
+    title: $in("n-title").value,
+    kind: $<HTMLSelectElement>("n-kind").value as NoteKind,
+    text: $<HTMLTextAreaElement>("n-text").value,
+    done: $in("n-done").checked,
+    remindAt,
+  }, state.noteId ?? undefined);
+  setDirty(true);
+  closeDialog("dlg-note");
+  renderNotes();
+  void syncReminder(id, true);
+};
+
+$("n-del").onclick = async () => {
+  const id = state.noteId;
+  if (!id) return;
+  const n = V().notes().find((x) => x.id === id);
+  if (!(await ask(`Supprimer « ${n?.title || "cette tuile"} » ? Elle ira dans la corbeille${n?.eventId ? ", et son rappel sera annulé" : ""}.`, "Supprimer", true))) return;
+  if (n?.eventId && V().calendarId && tokenHasCalendar()) {
+    try { await deleteReminder(V().calendarId, n.eventId); } catch { toast("Rappel non annulé dans l'agenda : supprime-le à la main dans Google Agenda"); }
+  }
+  V().removeNote(id);
+  setDirty(true);
+  closeDialog("dlg-note");
+  refresh();
+};
+$("dlg-note").addEventListener("closed", () => { state.noteId = null; });
+
+/**
+ * Met l'agenda « Coffre » en accord avec la tuile : crée, déplace ou annule l'événement.
+ * interactive = false : n'ouvre pas la page Google (après un retour de Google, par exemple).
+ */
+async function syncReminder(id: string, interactive: boolean): Promise<void> {
+  const n = V().notes().find((x) => x.id === id);
+  if (!n || n.eventAt === n.remindAt) return; // déjà en place (ou aucun rappel)
+  const future = !!n.remindAt && new Date(n.remindAt).getTime() > Date.now();
+  if (!future && !n.eventId) return; // rappel passé jamais programmé : rien à faire
+  if (!tokenHasCalendar()) {
+    if (interactive) await askCalendarAccess(id);
+    else { toast("Rappel enregistré, mais pas programmé : autorisation Google Agenda manquante"); renderNotes(); }
+    return;
+  }
+  try {
+    let cal = V().calendarId;
+    if (n.eventId && cal) await deleteReminder(cal, n.eventId);
+    let eventId = "";
+    if (future) {
+      cal = await ensureCalendar(cal);
+      if (cal !== V().calendarId) V().calendarId = cal;
+      eventId = await createReminder(cal, n.title, new Date(n.remindAt), tileLink(id));
+    }
+    V().setNoteEvent(id, eventId, future ? n.remindAt : "");
+    setDirty(true);
+    renderNotes();
+    toast(future ? `Rappel programmé ${fmtWhen(new Date(n.remindAt))} ✓` : "Rappel annulé ✓");
+  } catch (e) {
+    renderNotes();
+    if (e instanceof CalendarAuth) {
+      if (interactive) await askCalendarAccess(id);
+      else toast("Rappel non programmé : connexion Google à refaire");
+    } else if (e instanceof CalendarOffline) toast("Pas de connexion : rappel pas encore programmé. Valide à nouveau la tuile une fois en ligne.");
+    else toast(`Rappel non programmé : ${(e as Error).message}`);
+  }
+}
+
+/** Passage (unique) par Google pour autoriser l'agenda « Coffre », puis reprise automatique. */
+async function askCalendarAccess(id: string) {
+  const sync = state.sync;
+  if (!sync) { toast("Les rappels ont besoin d'une base enregistrée dans Google Drive"); renderNotes(); return; }
+  const msg = calendarGranted()
+    ? "Ta connexion Google a expiré. Coffre passe par Google, te redemande ton empreinte ou ton mot de passe, puis programme le rappel."
+    : "Pour t'envoyer des rappels, Google va te demander une seule fois d'autoriser Coffre à créer son propre agenda « Coffre ». Coffre ne voit pas tes autres agendas. Ensuite, Coffre te redemande ton empreinte ou ton mot de passe, et programme le rappel.";
+  if (!(await ask(msg, "Continuer"))) { toast("Tuile enregistrée, rappel pas encore programmé"); renderNotes(); return; }
+  sessionStorage.setItem(PENDING_REMIND, id);
+  await sync.stash(V());
+  state.vault = null;
+  state.dirty = false;
+  signIn({ do: "resume", fileId: sync.fileId }, undefined, true);
+}
+
+/** Après chaque ouverture de base : rappel en attente, ou tuile demandée par un lien. */
+async function afterOpen() {
+  const rem = sessionStorage.getItem(PENDING_REMIND);
+  if (rem) {
+    sessionStorage.removeItem(PENDING_REMIND);
+    setTab("notes");
+    await syncReminder(rem, false);
+  }
+  const tile = sessionStorage.getItem(PENDING_TILE);
+  if (tile) {
+    sessionStorage.removeItem(PENDING_TILE);
+    if (V().notes().some((n) => n.id === tile)) { setTab("notes"); openNoteEditor(tile); }
+    else toast("Cette tuile n'est pas dans la base ouverte");
+  }
+}
+
+/** Lien « …/coffre/#tuile=… » reçu dans un rappel. */
+function takeTileLink(): boolean {
+  if (!location.hash.startsWith("#tuile=")) return false;
+  sessionStorage.setItem(PENDING_TILE, decodeURIComponent(location.hash.slice(7)));
+  history.replaceState(null, "", location.pathname + location.search);
+  return true;
+}
+window.addEventListener("hashchange", () => { if (takeTileLink() && state.vault) void afterOpen(); });

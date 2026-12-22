@@ -1553,9 +1553,8 @@ function renderNotes() {
   if (!state.vault || state.tab !== "notes") return;
   const f = state.noteFilter;
   const all = V().notes();
-  const list = all.filter((n) => f === "all" || (f === "rappel" ? !!n.remindAt && new Date(n.remindAt).getTime() > Date.now() : n.kind === f))
+  const list = all.filter((n) => f === "all" || n.kind === f)
     .sort((a, b) => Number(a.done) - Number(b.done)
-      || (f === "rappel" ? a.remindAt.localeCompare(b.remindAt) : 0)
       || (b.modified?.getTime() ?? 0) - (a.modified?.getTime() ?? 0));
   for (const c of document.querySelectorAll<HTMLElement>("#n-filters .chip")) c.classList.toggle("on", c.dataset.f === f);
   show($("n-empty"), all.length === 0);

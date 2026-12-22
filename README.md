@@ -38,7 +38,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 
 ### Notes et rappels (v3.7)
 
-- Onglet « Notes » : des tuiles (note, définition, tâche) avec titre et texte ; une tâche se coche directement sur la tuile ; filtres Tout / Tâches / Définitions / Notes / Rappels
+- Onglet « Notes » : des tuiles (note, définition, tâche) avec titre et texte ; une tâche se coche directement sur la tuile ; filtres Tout / Tâches / Définitions / Notes
 - Rappel sur une tuile : raccourcis (ce soir 19 h, demain 9 h, dans une semaine) ou date au choix → événement dans un agenda Google « Coffre » créé par l'appli, avec notification à l'heure dite sur le téléphone (via Google Agenda)
 - Le rappel contient un lien `…/coffre/#tuile=…` : il ouvre Coffre, et la tuile s'affiche dès la base déverrouillée
 - Ce qui part chez Google : le titre de la tuile, l'heure et le lien — jamais le texte

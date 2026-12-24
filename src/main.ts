@@ -12,7 +12,7 @@ import "@fontsource/space-grotesk/600.css";
 import "@fontsource/space-grotesk/700.css";
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo, type NoteItem, type NoteKind, type BudgetItem, type BudgetKind, type BudgetFreq } from "./vault";
+import { Vault, WrongPasswordError, type EntryInput, type EntryView, type GroupView, type AttachmentInfo, type FileChanges, type NoteItem, type NoteKind, type BudgetItem, type BudgetKind, type BudgetFreq } from "./vault";
 import { monthly, nextDue, remaining, totalMonthly, isOver, euros } from "./budget";
 import { DEFAULT_GEN, generate, strength, type GenOptions } from "./generator";
 import { pickExisting, pickNew, fileNameFor, type Store } from "./storage";
@@ -60,6 +60,7 @@ const state = {
   editingId: null as string | null,
   // pièces jointes en cours d'édition : gardées, retirées, ajoutées (validées avec « OK »)
   files: { kept: [] as AttachmentInfo[], removed: [] as string[], added: [] as { name: string; bytes: Uint8Array }[] },
+  filesOwner: { list: "e-files", id: null as string | null }, // éditeur dont on édite les documents
   viewing: null as { id: string; name: string } | null,
   tab: "pwd" as Tab,                         // onglet affiché
   noteFilter: "all",                         // filtre de l'onglet Notes
@@ -900,8 +901,7 @@ function openEditor(id: string | null) {
   $in("e-pwd").type = "password";
   $in("e-otp").type = "password";
   void paintOtpHint();
-  state.files = { kept: id ? V().get(id).attachments : [], removed: [], added: [] };
-  renderFiles();
+  startFiles("e-files", id ?? null, id ? V().get(id).attachments : []);
   paintMeter($("e-meter"), $("e-meter-txt"), $in("e-pwd").value);
 
   // Liste des groupes (hors corbeille, sauf si l'entrée y est déjà)
@@ -929,8 +929,7 @@ $("form-entry").onsubmit = async (ev) => {
     return void paintOtpHint();
   }
   const groupId = $<HTMLSelectElement>("e-group").value;
-  const add = await Promise.all(state.files.added.map((f) => V().prepareFile(f.name, f.bytes)));
-  state.entryId = V().upsert(data, state.editingId ?? undefined, groupId, { add, remove: state.files.removed });
+  state.entryId = V().upsert(data, state.editingId ?? undefined, groupId, await pendingFiles());
   if (!$in("search").value) state.groupId = groupId; // on suit l'entrée dans son groupe
   setDirty(true);
   closeDialog("dlg-entry");
@@ -946,16 +945,43 @@ const MAX_FILE = 20 * 1024 * 1024;
 const fmtSize = (n: number) => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`;
 const IMAGE_TYPES: Record<string, string> = { jpg: "jpeg", jpeg: "jpeg", png: "png", webp: "webp", gif: "gif", bmp: "bmp", avif: "avif" };
 
+/** Prépare l'édition des documents d'un éditeur (fiche, abonnement ou tuile). */
+function startFiles(list: string, id: string | null, kept: AttachmentInfo[]) {
+  state.files = { kept, removed: [], added: [] };
+  state.filesOwner = { list, id };
+  renderFiles();
+}
+
 function renderFiles() {
-  const f = state.files;
-  const item = (name: string, size: number, onRemove: () => void) => {
+  const f = state.files, owner = state.filesOwner;
+  const item = (name: string, size: number, onRemove: () => void, canOpen: boolean) => {
     const rm = el("button", { type: "button", className: "btn icon ghost", title: `Retirer ${name}` }, icon("x"));
     rm.onclick = () => { onRemove(); renderFiles(); };
-    return el("li", {}, icon("clip"), el("span", { className: "att-name" }, name), el("span", { className: "muted small" }, fmtSize(size)), rm);
+    const label = canOpen
+      ? el("button", { type: "button", className: "att-name link", title: "Ouvrir" }, name)
+      : el("span", { className: "att-name" }, name);
+    if (canOpen) label.onclick = () => openFile(owner.id!, name);
+    return el("li", {}, icon("clip"), label, el("span", { className: "muted small" }, fmtSize(size)), rm);
   };
-  $("e-files").replaceChildren(
-    ...f.kept.filter((a) => !f.removed.includes(a.name)).map((a) => item(a.name, a.size, () => f.removed.push(a.name))),
-    ...f.added.map((a, i) => item(a.name, a.bytes.length, () => f.added.splice(i, 1))));
+  $(owner.list).replaceChildren(
+    ...f.kept.filter((a) => !f.removed.includes(a.name)).map((a) => item(a.name, a.size, () => f.removed.push(a.name), !!owner.id)),
+    ...f.added.map((a, i) => item(a.name, a.bytes.length, () => f.added.splice(i, 1), false)));
+}
+
+/** Documents prêts à enregistrer avec l'élément. */
+async function pendingFiles(): Promise<FileChanges> {
+  const add = await Promise.all(state.files.added.map((f) => V().prepareFile(f.name, f.bytes)));
+  return { add, remove: state.files.removed };
+}
+
+/** Petites pastilles cliquables pour les documents d'une tuile. */
+function fileChips(id: string, files: AttachmentInfo[]): HTMLElement | null {
+  if (!files.length) return null;
+  return el("div", { className: "att-chips small-chips" }, ...files.map((a) => {
+    const b = el("button", { className: "chip", title: `Ouvrir (${fmtSize(a.size)})` }, icon("clip"), a.name);
+    b.onclick = (ev) => { ev.stopPropagation(); openFile(id, a.name); };
+    return b;
+  }));
 }
 
 /** Photos de téléphone : réduites à 2400 px en JPEG si ça les allège (lisible, base plus légère). */
@@ -975,9 +1001,9 @@ async function shrink(file: File): Promise<{ name: string; bytes: Uint8Array }> 
   } catch { return original; }
 }
 
-$in("e-file").onchange = async () => {
-  const files = [...($in("e-file").files ?? [])];
-  $in("e-file").value = "";
+for (const input of document.querySelectorAll<HTMLInputElement>(".att-input")) input.onchange = async () => {
+  const files = [...(input.files ?? [])];
+  input.value = "";
   const tooBig: string[] = [];
   for (const file of files) {
     const f = await shrink(file);
@@ -1424,11 +1450,13 @@ function budgetCard(b: BudgetItem, today: Date): HTMLElement {
   if (b.freq === "annuel") lines.push(`soit ${euros(monthly(b))} par mois`);
   const rest = remaining(b, today);
   if (rest && !over) lines.push(`Reste ${euros(rest.total)} (${rest.count} échéance${rest.count > 1 ? "s" : ""}, jusqu'en ${MONTH_FR.format(new Date(b.end + "-01"))})`);
-  const card = el("button", { className: `b-card${over ? " over" : ""}${due && !over && (due.getTime() - today.getTime()) < 3 * 86_400_000 ? " soon" : ""}` },
+  const card = el("div", { tabIndex: 0, role: "button", className: `b-card${over ? " over" : ""}${due && !over && (due.getTime() - today.getTime()) < 3 * 86_400_000 ? " soon" : ""}` },
     el("div", { className: "b-top" }, el("span", { className: "b-name" }, b.name), el("span", { className: "b-amount" }, euros(b.amount), el("small", {}, ` ${per}`))),
     ...lines.map((l) => el("div", { className: "b-line" }, l)),
-    b.notes ? el("div", { className: "b-line muted" }, b.notes.split("\n")[0]) : null);
+    b.notes ? el("div", { className: "b-line muted" }, b.notes.split("\n")[0]) : null,
+    fileChips(b.id, b.attachments));
   card.onclick = () => openBudgetEditor(b);
+  card.onkeydown = (ev) => { if (ev.key === "Enter") openBudgetEditor(b); };
   return card;
 }
 
@@ -1467,11 +1495,12 @@ function openBudgetEditor(b: BudgetItem | null) {
   $<HTMLTextAreaElement>("b-notes").value = b?.notes ?? "";
   show($("b-del"), !!b);
   syncCreditFields();
+  startFiles("b-files", b?.id ?? null, b?.attachments ?? []);
   openDialog("dlg-budget", "b-name");
 }
 $("b-add").onclick = () => openBudgetEditor(null);
 
-$("form-budget").onsubmit = (ev) => {
+$("form-budget").onsubmit = async (ev) => {
   ev.preventDefault();
   const amount = Number($in("b-amount").value.replace(/\s/g, "").replace(",", "."));
   if (!Number.isFinite(amount) || amount < 0) { toast("Montant invalide : par exemple 12,99"); $in("b-amount").focus(); return; }
@@ -1483,7 +1512,7 @@ $("form-budget").onsubmit = (ev) => {
     next: $in("b-next").value,
     end: $in("b-end").value,
     notes: $<HTMLTextAreaElement>("b-notes").value,
-  }, state.budgetId ?? undefined);
+  }, state.budgetId ?? undefined, await pendingFiles());
   setDirty(true);
   closeDialog("dlg-budget");
   renderBudget();
@@ -1532,6 +1561,7 @@ function noteCard(n: NoteItem): HTMLElement {
     el("div", { className: "n-top" }, el("span", { className: "n-kind" }, NOTE_KIND[n.kind])),
     el("div", { className: "n-title" }, n.title),
     n.text ? el("div", { className: "n-text" }, n.text) : null,
+    fileChips(n.id, n.attachments),
     remind);
   if (n.kind === "tache") {
     const box = el("button", { className: `n-check${n.done ? " on" : ""}`, title: n.done ? "Marquer à faire" : "Marquer comme faite" }, icon("check"));
@@ -1578,6 +1608,7 @@ function openNoteEditor(id: string | null) {
   $in("n-remind").min = toLocalInput(new Date());
   show($("n-del"), !!n);
   syncTaskField();
+  startFiles("n-files", n?.id ?? null, n?.attachments ?? []);
   openDialog("dlg-note", n ? "n-text" : "n-title");
 }
 $("n-add").onclick = () => openNoteEditor(null);
@@ -1591,7 +1622,7 @@ for (const q of document.querySelectorAll<HTMLElement>("#n-quick .chip")) q.oncl
   $in("n-remind").value = toLocalInput(d);
 };
 
-$("form-note").onsubmit = (ev) => {
+$("form-note").onsubmit = async (ev) => {
   ev.preventDefault();
   const remindAt = $in("n-remind").value;
   const before = state.noteId ? V().notes().find((x) => x.id === state.noteId) : null;
@@ -1606,7 +1637,7 @@ $("form-note").onsubmit = (ev) => {
     text: $<HTMLTextAreaElement>("n-text").value,
     done: $in("n-done").checked,
     remindAt,
-  }, state.noteId ?? undefined);
+  }, state.noteId ?? undefined, await pendingFiles());
   setDirty(true);
   closeDialog("dlg-note");
   renderNotes();

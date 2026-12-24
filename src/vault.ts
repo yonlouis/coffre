@@ -65,6 +65,8 @@ const binBytes = (b: StoredBinary): Uint8Array => {
   return v instanceof kdbxweb.ProtectedValue ? v.getBinary() : new Uint8Array(v);
 };
 const binSize = (b: StoredBinary): number => binValue(b).byteLength;
+const attachmentsOf = (e: kdbxweb.KdbxEntry): AttachmentInfo[] =>
+  [...e.binaries].map(([name, b]) => ({ name, size: binSize(b) })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
 
 /** Abonnement, crédit ou autre dépense récurrente (onglet « Abonnements »). */
 export type BudgetKind = "abonnement" | "credit" | "autre";
@@ -78,7 +80,7 @@ export interface BudgetInput {
   end: string;           // dernière échéance d'un crédit AAAA-MM, ou ""
   notes: string;
 }
-export interface BudgetItem extends BudgetInput { id: string; modified: Date | undefined }
+export interface BudgetItem extends BudgetInput { id: string; modified: Date | undefined; attachments: AttachmentInfo[] }
 const BUDGET_MARK = "coffre.budget";
 
 /** Tuile de l'onglet « Notes » : note libre, définition ou tâche, avec rappel éventuel. */
@@ -90,6 +92,7 @@ export interface NoteItem extends NoteInput {
   eventId: string;
   eventAt: string;
   modified: Date | undefined;
+  attachments: AttachmentInfo[];
 }
 const NOTES_MARK = "coffre.notes";
 const CAL_KEY = "coffre.calendar";
@@ -269,10 +272,11 @@ export class Vault {
       eventId: field(e, "RappelEvenement"),
       eventAt: field(e, "RappelProgramme"),
       modified: e.times.lastModTime,
+      attachments: attachmentsOf(e),
     })).sort((a, b) => (b.modified?.getTime() ?? 0) - (a.modified?.getTime() ?? 0));
   }
 
-  saveNote(d: NoteInput, id?: string): string {
+  saveNote(d: NoteInput, id?: string, files: FileChanges = {}): string {
     const values: [string, string][] = [
       ["Title", d.title.trim() || "Sans titre"], ["Type", d.kind], ["Notes", d.text],
       ["Fait", d.kind === "tache" && d.done ? "1" : ""], ["Rappel", d.remindAt],
@@ -280,9 +284,10 @@ export class Vault {
     let e: kdbxweb.KdbxEntry;
     if (id) {
       e = this.find(id);
-      if (values.some(([k, v]) => field(e, k) !== v)) e.pushHistory();
+      if (values.some(([k, v]) => field(e, k) !== v) || files.add?.length || files.remove?.length) e.pushHistory();
     } else e = this.db.createEntry(this.markedGroup(NOTES_MARK, "Notes"));
     for (const [k, v] of values) e.fields.set(k, v);
+    this.applyFiles(e, files);
     e.times.update();
     return e.uuid.id;
   }
@@ -334,10 +339,11 @@ export class Vault {
       end: /^\d{4}-\d{2}$/.test(field(e, "Fin")) ? field(e, "Fin") : "",
       notes: text(e, "Notes"),
       modified: e.times.lastModTime,
+      attachments: attachmentsOf(e),
     }));
   }
 
-  saveBudgetItem(d: BudgetInput, id?: string): string {
+  saveBudgetItem(d: BudgetInput, id?: string, files: FileChanges = {}): string {
     const values: [string, string][] = [
       ["Title", d.name.trim() || "Sans nom"], ["Type", d.kind], ["Montant", (Math.round(d.amount * 100) / 100).toFixed(2)],
       ["Fréquence", d.freq], ["Échéance", d.next], ["Fin", d.kind === "credit" ? d.end : ""], ["Notes", d.notes],
@@ -345,11 +351,12 @@ export class Vault {
     let e: kdbxweb.KdbxEntry;
     if (id) {
       e = this.find(id);
-      if (values.some(([k, v]) => field(e, k) !== v)) e.pushHistory();
+      if (values.some(([k, v]) => field(e, k) !== v) || files.add?.length || files.remove?.length) e.pushHistory();
     } else {
       e = this.db.createEntry(this.budgetGroup());
     }
     for (const [k, v] of values) e.fields.set(k, v);
+    this.applyFiles(e, files);
     e.times.update();
     return e.uuid.id;
   }
@@ -433,8 +440,7 @@ export class Vault {
       groupName: g.name ?? "",
       hasPassword: text(e, "Password") !== "",
       hasOtp: this.otpOf(e) !== "",
-      attachments: [...e.binaries].map(([name, b]) => ({ name, size: binSize(b) }))
-        .sort((a, b) => a.name.localeCompare(b.name, "fr")),
+      attachments: attachmentsOf(e),
       created: e.times.creationTime,
       modified: e.times.lastModTime,
       historyCount: e.history.length,
@@ -499,8 +505,7 @@ export class Vault {
     const otp = (data.otp ?? "").trim();
     if (otp && otp !== this.otpOf(e)) e.fields.set("otp", kdbxweb.ProtectedValue.fromString(otp));
     else if (!otp) { e.fields.delete("otp"); e.fields.delete("TOTP Seed"); e.fields.delete("TOTP Settings"); }
-    for (const name of remove) e.binaries.delete(name);
-    for (const f of add) e.binaries.set(this.freeName(e, f.name), f.binary);
+    this.applyFiles(e, files);
     e.times.update();
     if (id && groupId && e.parentGroup?.uuid.id !== groupId) this.db.move(e, this.group(groupId));
     return e.uuid.id;
@@ -526,6 +531,11 @@ export class Vault {
     const b = this.find(id).binaries.get(name);
     if (!b) throw new Error("Pièce jointe introuvable");
     return binBytes(b);
+  }
+
+  private applyFiles(e: kdbxweb.KdbxEntry, files: FileChanges): void {
+    for (const name of files.remove ?? []) e.binaries.delete(name);
+    for (const f of files.add ?? []) e.binaries.set(this.freeName(e, f.name), f.binary);
   }
 
   /** « scan.jpg » déjà pris → « scan (2).jpg ». */

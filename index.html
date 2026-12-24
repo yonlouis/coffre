@@ -305,7 +305,7 @@
       <label for="e-file">Pièces jointes</label>
       <div>
         <ul class="att-list" id="e-files"></ul>
-        <label class="btn small file-btn"><svg class="ic"><use href="#i-clip"/></svg>Ajouter un fichier<input type="file" id="e-file" accept="image/*,application/pdf" multiple></label>
+        <label class="btn small file-btn"><svg class="ic"><use href="#i-clip"/></svg>Ajouter un fichier<input type="file" class="att-input" id="e-file" accept="image/*,application/pdf" multiple></label>
         <div class="muted small" id="e-files-txt">Photo ou PDF (passeport, carte Vitale…) : chiffré dans ta base, disponible même hors ligne.</div>
       </div>
       <span></span>
@@ -389,6 +389,12 @@
       </div>
       <label for="n-text">Texte</label>
       <textarea id="n-text" rows="7"></textarea>
+      <label for="n-file">Documents</label>
+      <div>
+        <ul class="att-list" id="n-files"></ul>
+        <label class="btn small file-btn"><svg class="ic"><use href="#i-clip"/></svg>Ajouter un document<input type="file" class="att-input" id="n-file" accept="image/*,application/pdf" multiple></label>
+        <div class="muted small">Photo ou PDF : chiffré dans ta base, disponible même hors ligne.</div>
+      </div>
       <label for="n-remind">Rappel</label>
       <div>
         <div class="n-quick" id="n-quick">
@@ -437,6 +443,12 @@
       </div>
       <label for="b-notes">Notes</label>
       <textarea id="b-notes" rows="2" class="short"></textarea>
+      <label for="b-file">Documents</label>
+      <div>
+        <ul class="att-list" id="b-files"></ul>
+        <label class="btn small file-btn"><svg class="ic"><use href="#i-clip"/></svg>Ajouter un document<input type="file" class="att-input" id="b-file" accept="image/*,application/pdf" multiple></label>
+        <div class="muted small">Photo ou PDF : chiffré dans ta base, disponible même hors ligne.</div>
+      </div>
     </div>
     <footer class="dlg-foot">
       <button type="button" class="btn danger hidden" id="b-del"><svg class="ic"><use href="#i-trash"/></svg>Supprimer</button>

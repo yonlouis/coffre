@@ -7,7 +7,7 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - **Crypto éprouvée** : format et chiffrement via [kdbxweb](https://github.com/keeweb/kdbxweb) (la bibliothèque de KeeWeb), Argon2id via [hash-wasm](https://github.com/Daninet/hash-wasm). Aucune crypto maison.
 - **Appli installable (PWA)** sur PC et Android, et elle fonctionne hors ligne.
 
-## Fonctions (v3.7)
+## Fonctions (v3.8)
 
 - Ouvrir ou créer une base `.kdbx` (Argon2id 64 Mio, 4 passes)
 - Lister, rechercher, ajouter, modifier ; suppression vers la corbeille de la base
@@ -35,6 +35,12 @@ Le même fichier s'ouvre dans Coffre, KeePassXC et Keepass2Android.
 - Mot de passe maître complet redemandé tous les 14 jours
 - **Sur PC, au choix** : l'empreinte **du téléphone** (la passkey Coffre de l'Android, via QR code puis notification ; Bluetooth du PC + Internet nécessaires) ou Windows Hello
 - Android : nécessite le « Gestionnaire de mots de passe Google » comme gestionnaire de passkeys. Windows Hello : Windows à jour (février 2026 ou plus récent).
+
+### Documents partout (v3.8)
+
+- Les abonnements, crédits et tuiles de notes acceptent aussi des documents (photo ou PDF) : contrat de prêt, facture, devis…
+- Pastilles cliquables sur les cartes et tuiles pour ouvrir le document directement ; dans un éditeur, un clic sur le nom l'ouvre aussi
+- Même stockage que les pièces jointes des fiches : chiffré, synchronisé, hors ligne
 
 ### Notes et rappels (v3.7)
 

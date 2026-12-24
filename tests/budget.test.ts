@@ -84,3 +84,23 @@ describe("tuiles de l'onglet Notes", () => {
     expect(pc.notes().find((x) => x.id === n)!.done).toBe(false);
   });
 });
+
+describe("documents dans les abonnements et les tuiles", () => {
+  it("se chiffrent, se relisent et se retirent", async () => {
+    const v = Vault.create("Test", "maître-docs");
+    const pdf = new TextEncoder().encode("%PDF-CONTRAT-PRET-AUTO");
+    const b = v.saveBudgetItem({ name: "Prêt auto", kind: "credit", amount: 250, freq: "mensuel", next: "", end: "2028-06", notes: "" },
+      undefined, { add: [await v.prepareFile("contrat.pdf", pdf)] });
+    const n = v.saveNote({ title: "Garage", kind: "tache", text: "", done: false, remindAt: "" },
+      undefined, { add: [await v.prepareFile("devis.jpg", new Uint8Array([255, 216, 255, 1]))] });
+    const bytes = await v.save();
+    expect(new TextDecoder("latin1").decode(bytes)).not.toContain("CONTRAT-PRET");
+    const again = await Vault.open(bytes, "maître-docs");
+    expect(again.budgetItems()[0].attachments).toEqual([{ name: "contrat.pdf", size: pdf.length }]);
+    expect(again.attachment(b, "contrat.pdf")).toEqual(pdf);
+    expect(again.notes()[0].attachments.map((a) => a.name)).toEqual(["devis.jpg"]);
+    const note = again.notes()[0];
+    again.saveNote(note, n, { remove: ["devis.jpg"] });
+    expect(again.notes()[0].attachments).toEqual([]);
+  });
+});
